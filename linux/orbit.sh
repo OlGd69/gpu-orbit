@@ -5,14 +5,43 @@
 #   linux/orbit.sh rpm [beta]       build the .rpm into linux/dist/ (no root); beta: the package updates from pre-releases too
 #   linux/orbit.sh deb [beta]       build the .deb (Debian 13+, Ubuntu with PySide6) into linux/dist/, in a container (no root)
 #   linux/orbit.sh arch [beta]      build the Arch package into linux/dist/, in a container (no root)
-#   linux/orbit.sh release [beta]   build the rpm from a clean commit and put it in a new DRAFT GitHub release (beta: a
-#                                   pre-release). Nothing is published: check the draft on GitHub and press Publish there.
+#   linux/orbit.sh public [message] the public copy of HEAD on the branch "public" (what PRIVATE lists left out; stops on
+#                                   any of its ~ patterns), as `orbit.ps1 public` makes it. Push it yourself:
+#                                   git push public refs/heads/public:refs/heads/main
+#   linux/orbit.sh release [beta]   build the three packages from HEAD, once the public repo has exactly its public copy, into
+#                                   a new DRAFT release there (beta: a pre-release). Nothing is published: check it, then publish.
 #   linux/orbit.sh simulate <name>  a simulated laptop in place of this one (strix scar tuf g14 zenbook z13 radeon), or off;
 #                                   restarts the helper. While on: linux/orbit.sh sim plug usbc|adapter|battery, charge N, restart
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VER=$(python3 -c "import json; print(json.load(open('$ROOT/reference/gpu-orbit/metadata.json'))['KPlugin']['Version'])")
 BUILD=$(python3 -c "import json; print(json.load(open('$ROOT/reference/gpu-orbit/metadata.json')).get('X-GPU-Orbit-Build', '1'))")
+# The public repo gets commits of its own (this repo's history has the working notes): the files of HEAD without what PRIVATE
+# lists, from git's objects, so nothing here is touched. The same tree as `orbit.ps1 public` makes from the same commit.
+public_tree() {
+    [ -f "$ROOT/PRIVATE" ] || { echo "This is the public copy already." >&2; return 1; }
+    [ -z "$(git -C "$ROOT" status --porcelain)" ] || { echo "There are changes that aren't committed: the public copy is made from a commit." >&2; return 1; }
+    local gd idx tree p t hits found=""
+    gd=$(git -C "$ROOT" rev-parse --absolute-git-dir); idx="$gd/public-index"
+    rm -f "$idx"
+    GIT_INDEX_FILE="$idx" git -C "$ROOT" read-tree HEAD
+    while IFS= read -r p; do
+        GIT_INDEX_FILE="$idx" git -C "$ROOT" rm -r -q --cached -- "$p" >/dev/null || { rm -f "$idx"; echo "PRIVATE lists $p, which isn't here." >&2; return 1; }
+    done < <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$ROOT/PRIVATE" | grep -v -e '^$' -e '^#' -e '^~')
+    # .gitignore names them too: only its part about build output goes along
+    p=$(git -C "$ROOT" show HEAD:.gitignore | sed -n '/# build output/,$p' | git -C "$ROOT" hash-object -w --no-filters --stdin)
+    GIT_INDEX_FILE="$idx" git -C "$ROOT" update-index --cacheinfo "100644,$p,.gitignore"
+    tree=$(GIT_INDEX_FILE="$idx" git -C "$ROOT" write-tree); rm -f "$idx"
+    [ -n "$tree" ] || { echo "git made no copy." >&2; return 1; }
+    while IFS= read -r t; do
+        set +e; hits=$(git -C "$ROOT" grep -n -I -P -e "$t" "$tree" --); rc=$?; set -e
+        [ "$rc" -le 1 ] || { echo "git can't look for: $t" >&2; return 1; }
+        [ -z "$hits" ] || found+="${hits//$tree:/  }"$'\n'
+    done < <(grep '^[[:space:]]*~' "$ROOT/PRIVATE" | sed 's/^[[:space:]]*~//; s/^[[:space:]]*//; s/[[:space:]]*$//')
+    if [ -n "$found" ]; then printf '%s' "$found" >&2; echo "These would show the working notes or a private detail: nothing was made." >&2; return 1; fi
+    echo "$tree"
+}
+
 # the files every package takes, staged in <top>/stage/gpu-orbit-<version> (STAGE)
 stage() {
     local top=$1
@@ -108,9 +137,28 @@ arch)
         || { tail -20 "$TOP/build.log"; exit 1; }
     cp "$TOP"/gpu-orbit-*.pkg.tar.zst "$ROOT/linux/dist/"
     ls -la "$ROOT/linux/dist/"gpu-orbit-*.pkg.tar.zst ;;
+public)
+    tree=$(public_tree)
+    git -C "$ROOT" remote | grep -qx public && git -C "$ROOT" fetch -q public
+    before=$(git -C "$ROOT" rev-parse --verify -q public/main || true)
+    if [ -n "$before" ] && [ "$(git -C "$ROOT" rev-parse "$before^{tree}")" = "$tree" ]; then echo "The public repo has all of this already."; exit 0; fi
+    msg="${2:-GPU Orbit for Plasma $VER build $BUILD}"
+    new=$(GIT_AUTHOR_NAME=Oliver GIT_AUTHOR_EMAIL=171066858+OlGd69@users.noreply.github.com GIT_COMMITTER_NAME=Oliver \
+          GIT_COMMITTER_EMAIL=171066858+OlGd69@users.noreply.github.com git -C "$ROOT" commit-tree "$tree" ${before:+-p "$before"} -m "$msg")
+    git -C "$ROOT" branch -f public "$new" >/dev/null
+    echo "The public copy is ready on the branch 'public': ${new:0:7}, $(git -C "$ROOT" ls-tree -r --name-only "$new" | wc -l) files, $(git -C "$ROOT" rev-list --count "$new") commit(s)."
+    echo "Push it: git push public refs/heads/public:refs/heads/main" ;;
 release)
-    # Fedora's file in a GitHub release, as `orbit.ps1 release` does for Windows: built from a commit, as a draft
-    [ -z "$(git -C "$ROOT" status --porcelain)" ] || { echo "There are changes that aren't committed: a release is built from a commit."; exit 1; }
+    # what people download is built from what they can read: only once the public repo has exactly this source
+    git -C "$ROOT" remote | grep -qx public || { echo "There is no public repo yet: git remote add public <its address>"; exit 1; }
+    URL=$(git -C "$ROOT" remote get-url public | sed -E 's#\.git$##')
+    PUB=$(echo "$URL" | sed -E 's#^(git@github.com:|https://github.com/)##')
+    ASKS=$(sed -n 's/^REPO = "\(.*\)"/\1/p' "$ROOT/reference/gpu-orbit/contents/code/releases.py")
+    [ "$PUB" = "$ASKS" ] || { echo "Orbit looks for new versions in $ASKS (releases.py), not in $PUB."; exit 1; }
+    tree=$(public_tree)
+    git -C "$ROOT" fetch -q public
+    [ "$(git -C "$ROOT" rev-parse 'public/main^{tree}')" = "$tree" ] || { echo "The public repo doesn't have this source: linux/orbit.sh public, then push it."; exit 1; }
+    PUBC=$(git -C "$ROOT" rev-parse public/main)
     BETA="${2:-}"
     rm -f "$ROOT/linux/dist/"*.rpm "$ROOT/linux/dist/"*.deb "$ROOT/linux/dist/"*.pkg.tar.zst
     "$0" rpm $BETA >/dev/null; "$0" deb $BETA >/dev/null; "$0" arch $BETA >/dev/null
@@ -118,10 +166,10 @@ release)
     DEB=$(ls "$ROOT/linux/dist/"gpu-orbit_*_all.deb | head -1)
     PKG=$(ls "$ROOT/linux/dist/"gpu-orbit-*-any.pkg.tar.zst | head -1)
     TAG="plasma-$VER-$BUILD${BETA:+-beta}"
-    NOTE="GPU Orbit for Plasma $VER build $BUILD${BETA:+ (beta)}, from commit $(git -C "$ROOT" rev-parse --short HEAD). Install on Fedora: sudo dnf install ./$(basename "$RPM"). Debian 13 or Ubuntu with PySide6: sudo apt install ./$(basename "$DEB"). Arch: sudo pacman -U $(basename "$PKG"). Then open Orbit Setup."
-    gh release create "$TAG" "$RPM" "$DEB" "$PKG" -R "$(git -C "$ROOT" remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')" \
-        --draft ${BETA:+--prerelease} --target "$(git -C "$ROOT" rev-parse HEAD)" --title "Orbit for Plasma $VER build $BUILD${BETA:+ beta}" --notes "$NOTE"
-    echo "Draft made. Its files: $(basename "$RPM"), $(basename "$DEB"), $(basename "$PKG"). Publish it on GitHub when it's right." ;;
+    NOTE="GPU Orbit for Linux $VER build $BUILD${BETA:+ (beta)}, from commit ${PUBC:0:7}. Fedora: sudo dnf install ./$(basename "$RPM"). Debian 13 or Ubuntu 26.04 and later: sudo apt install ./$(basename "$DEB"). Arch: sudo pacman -U $(basename "$PKG"). Then open Orbit Setup."
+    gh release create "$TAG" "$RPM" "$DEB" "$PKG" -R "$PUB" --draft ${BETA:+--prerelease} --target "$PUBC" \
+        --title "Orbit for Linux${BETA:+ Beta} $VER build $BUILD" --notes "$NOTE"
+    echo "Draft made in $PUB. Its files: $(basename "$RPM"), $(basename "$DEB"), $(basename "$PKG"). Publish it when it's right." ;;
 *)
     sed -n 2,12p "$0"; exit 2 ;;
 esac
