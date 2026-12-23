@@ -175,8 +175,8 @@ def rest_deck(cfg, colour, bright_off):
 
 
 # ---------- the keyboard ----------
-def _feature_len(desc, rid):
-    """Bytes in feature report `rid` (with its id), from the report descriptor; 64 if it can't be read."""
+def _feature_len(desc, rid, kind=0xB0):
+    """Bytes in feature (0xB0) or output (0x90) report `rid`, with its id, from the report descriptor; 64 if it has none."""
     i, cur, size, count, total = 0, 0, 0, 0, 0
     while i < len(desc):
         b = desc[i]
@@ -189,14 +189,14 @@ def _feature_len(desc, rid):
             size = v
         elif tag == 0x94:
             count = v
-        elif tag == 0xB0 and cur == rid:
+        elif tag == kind and cur == rid:
             total += size * count
         i += 1 + n
     return 1 + total // 8 if total else 64
 
 
 def find():
-    """(path, feature length) of the keyboard's Aura node (feature report 5D), or None."""
+    """(path, feature length, output length) of the keyboard's Aura node (feature report 5D), or None."""
     best = None
     for node in glob.glob("/sys/class/hidraw/hidraw*"):
         try:
@@ -213,7 +213,7 @@ def find():
             continue
         rank = PIDS.index(pid)
         if best is None or rank < best[0]:
-            best = (rank, "/dev/" + os.path.basename(node), _feature_len(desc, 0x5D))
+            best = (rank, "/dev/" + os.path.basename(node), _feature_len(desc, 0x5D), _feature_len(desc, 0x5D, 0x90))
     return best[1:] if best else None
 
 
@@ -222,20 +222,77 @@ def _hidiocsfeature(n):
 
 
 class Keys:
-    """A colour for each LED (G-Helper's ApplyDirect with keys). Only packets that changed are sent."""
+    """The keyboard's Aura node, as G-Helper drives it (Aura.cs) and the Windows helper does (Hid.cs): a colour for each LED
+    (ApplyDirect with keys; only packets that changed are sent), one colour, four zones, and G-Helper's hardware modes."""
 
     def __init__(self):
         self.tap = os.environ.get("GPU_ORBIT_PERKEY_TAP")
-        self.fd, self.len, self.sent, self.failed = None, 64, [None] * 12, 0
+        self.fd, self.len, self.out, self.sent, self.failed = None, 64, 0, [None] * 12, 0
         if self.tap:
             return
         f = find()
         if f:
             try:
                 self.fd = os.open(f[0], os.O_RDWR)
-                self.len = max(64, f[1])
+                self.len, self.out = max(64, f[1]), f[2] if f[2] > 1 else 0
             except OSError:
                 self.fd = None
+
+    def _feature(self, payload):
+        buf = bytearray(self.len)
+        buf[:len(payload)] = bytes(payload)
+        if self.tap:
+            with open(self.tap, "a") as f:
+                f.write(bytes(buf[:64]).hex() + "\n")
+            return True
+        try:
+            fcntl.ioctl(self.fd, _hidiocsfeature(len(buf)), buf)
+            return True
+        except OSError:
+            self.failed += 1
+            return False
+
+    def _output(self, payload):
+        """B3/B5/B4 are output reports in G-Helper; a feature report where the node has no output report."""
+        if self.tap or not self.out:
+            return self._feature(payload)
+        buf = bytearray(max(self.out, len(payload)))
+        buf[:len(payload)] = bytes(payload)
+        try:
+            return os.write(self.fd, bytes(buf)) == len(buf)
+        except OSError:
+            self.failed += 1
+            return False
+
+    @staticmethod
+    def _b(c):
+        return bytes(max(0, min(255, round(v))) for v in c)
+
+    def direct(self, c):
+        """One colour on the whole keyboard (5D BC 01 01, RGB at 9): what G-Helper's software effects use, nothing stored."""
+        return self._feature(b"\x5D\xBC\x01\x01\x00\x00\x00\x00\x00" + self._b(c))
+
+    def zones(self, c):
+        """Strix and Scar: the same colour on every key and zone, light bar and logo included."""
+        buf = bytearray(64)
+        rgb = self._b(c)
+        for i in range(9, 55, 3):
+            buf[i:i + 3] = rgb
+        buf[0:6] = b"\x5D\xBC\x00\x01\x01\x01"
+        ok = True
+        for key in range(0, KEYS, 16):
+            buf[6], buf[7] = key, min(16, KEYS - key)
+            ok &= self._feature(buf)
+        buf[4:8] = b"\x04\x00\x00\x00"
+        return self._feature(buf) and ok
+
+    def hardware(self, mode, c1, c2, speed):
+        """G-Helper's ApplyAura for a hardware mode (0-19): B3 (mode, colours, speed), then B5, B4."""
+        sp = {1: 0xEB, 2: 0xF5}.get(speed, 0xE1)
+        a, b = self._b(c1), self._b(c2)
+        rnd = 0xFF if a == b"\x00\x00\x00" else 0x01 if mode == 1 else 0x00
+        msg = bytes((0x5D, 0xB3, 0, mode)) + a + bytes((sp, 0, rnd)) + b + bytes(4)
+        return self._output(msg) & self._output(b"\x5D\xB5\x00\x00\x00") & self._output(b"\x5D\xB4")
 
     @property
     def ok(self):
@@ -256,17 +313,7 @@ class Keys:
                 buf[9 + 3 * i:12 + 3 * i] = bytes(max(0, min(255, round(v))) for v in (r, g, b))
             if self.sent[p] == buf:
                 continue
-            if self.tap:
-                with open(self.tap, "a") as f:
-                    f.write(buf[:64].hex() + "\n")
-                good = True
-            else:
-                try:
-                    fcntl.ioctl(self.fd, _hidiocsfeature(len(buf)), buf)
-                    good = True
-                except OSError:
-                    good = False
-                    self.failed += 1
+            good = self._feature(buf)
             self.sent[p] = bytes(buf) if good else None
 
     def close(self):

@@ -6,21 +6,42 @@
   limit.py 100 once -> asusctl battery oneshot (asusd charges to 100 % once and puts the old limit back);
                        G-Helper's config is left alone
 
+Where asusctl isn't the backend (backend.py: Debian, Ubuntu), the limit goes straight to the battery's
+charge_control_end_threshold, which G-Helper's udev rule lets the user write and G-Helper writes itself; "once" keeps the
+old limit in ~/.local/share/gpu-orbit/oneshot.json, and the helper puts it back when the battery is full (battery.py).
+
 Waits up to 8 s for the battery to report the new limit. Prints one line: "ok N" or "failed N <why>",
-exit status 0 / 1. Never writes firmware or sysfs itself and never restarts G-Helper.
+exit status 0 / 1. Never writes firmware and never restarts G-Helper.
 """
-import glob, os, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 
 CONFIG = os.path.expanduser("~/.config/ghelper/config.json")
+ONESHOT = os.path.expanduser("~/.local/share/gpu-orbit/oneshot.json")
 
 
 def threshold():
-    for p in glob.glob("/sys/class/power_supply/*/charge_control_end_threshold"):
+    import backend
+    for p in backend.thresholds():
         try:
             return int(open(p).read().strip())
         except (OSError, ValueError):
             pass
     return -1
+
+
+def write_threshold(n):
+    """The direct route: every battery's limit file. None, or why not."""
+    import backend
+    files = backend.thresholds()
+    if not files:
+        return "no charge limit here"
+    for p in files:
+        try:
+            with open(p, "w") as f:
+                f.write(str(n))
+        except OSError as e:
+            return f"can't write the limit ({e.strerror}; is G-Helper's udev rule installed?)"
+    return None
 
 
 def set_config_key(n):
@@ -58,15 +79,31 @@ def main():
     if not 20 <= n <= 100:
         print(f"failed {n} out of range")
         return 1
-    cmd = ["asusctl", "battery", "oneshot"] if once else ["asusctl", "battery", "limit", str(n)]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"failed {n} asusctl: {e}")
-        return 1
-    if r.returncode != 0:
-        print(f"failed {n} asusctl: {(r.stderr or r.stdout).strip()[:120]}")
-        return 1
+    import backend
+    if backend.name() == "direct":
+        if once:
+            base = threshold()
+            if base < 100 and not os.path.exists(ONESHOT):
+                os.makedirs(os.path.dirname(ONESHOT), exist_ok=True)
+                with open(ONESHOT, "w") as f:
+                    json.dump({"base": base, "t": time.time()}, f)
+            n = 100
+        why = write_threshold(n)
+        if why:
+            print(f"failed {n} {why}")
+            return 1
+        if not once and os.path.exists(ONESHOT):
+            os.remove(ONESHOT)                # a limit set by hand replaces the one to go back to
+    else:
+        cmd = ["asusctl", "battery", "oneshot"] if once else ["asusctl", "battery", "limit", str(n)]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"failed {n} asusctl: {e}")
+            return 1
+        if r.returncode != 0:
+            print(f"failed {n} asusctl: {(r.stderr or r.stdout).strip()[:120]}")
+            return 1
     if not once:
         why = set_config_key(n)
         if why:

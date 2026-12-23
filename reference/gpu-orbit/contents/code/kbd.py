@@ -12,8 +12,10 @@
 A keyboard with a colour per key (G-Helper's backlight_type 3) gets travelling versions of these, written straight to
 its HID node (perkey.py); the user's lighting is still read and put back here.
 
-Every colour change is a separate asusctl call, so fades are clock-driven: each step
-computes where the curve should be *now*, which keeps sync however slow the calls are.
+Where asusctl is the backend (backend.py), every colour change is a separate asusctl call, so fades are clock-driven:
+each step computes where the curve should be *now*, which keeps sync however slow the calls are. Where it isn't (Debian,
+Ubuntu), the colours go to the keyboard's raw HID node and the brightness to its brightness file, as G-Helper does, and
+G-Helper's own lighting is put back with its hardware-mode packets.
 """
 import glob, json, math, os, re, signal, subprocess, sys, time
 
@@ -85,9 +87,34 @@ def ok(r):
 _asusd = None
 
 
+_keys = None
+
+
+def direct():
+    """The keyboard's HID node, when Orbit writes it itself (no asusctl here), else None."""
+    global _keys
+    if _keys is None:
+        import backend
+        _keys = False
+        if backend.name() == "direct":
+            k = perkey_mod().Keys()
+            _keys = k if k.ok else False
+            if not _keys:
+                log("direct: the keyboard's HID node isn't writable; brightness steps only")
+    return _keys or None
+
+
+def colours_ok():
+    """Whether colours can be animated at all: asusctl, or the HID node."""
+    return direct() is not None or asusd_up()
+
+
 def asusd_up():
     """asusctl exits 0 even when asusd is down, so probe it once per run by its output."""
     global _asusd
+    import backend
+    if backend.name() == "direct":
+        return False
     if _asusd is None:
         r = run(["asusctl", "leds", "get"])
         _asusd = ok(r)
@@ -155,8 +182,18 @@ def set_colour(c):
     h = hexc(c)
     if h == _last:
         return True
-    if DRY:
+    if DRY and not direct():
         log("dry: colour " + h); _last = h; return True
+    k = direct()
+    if k:
+        good = k.zones(c) if keyboard_kind() == "zones" else k.direct(c)
+        if good:
+            _last = h
+            try:
+                open(CUR, "w").write(h)
+            except Exception:
+                pass
+        return good
     t = time.monotonic()
     good = ok(run(["asusctl", "aura", "effect", "static", "-c", h]))
     _calls.append(time.monotonic() - t)
@@ -169,7 +206,17 @@ def set_colour(c):
     return good
 
 
+BRIGHT = ("off", "low", "med", "high")
+
+
 def get_bright():
+    import backend
+    if backend.name() == "direct":
+        f = backend.kbd_brightness_file()
+        try:
+            return BRIGHT[max(0, min(3, int(open(f).read().strip())))] if f else None
+        except (OSError, ValueError):
+            return None
     r = run(["asusctl", "leds", "get"])
     out = ((r.stdout + r.stderr) if r else "").lower()
     for lvl in ("off", "high", "med", "low"):
@@ -179,8 +226,18 @@ def get_bright():
 
 
 def set_bright(lvl):
+    import backend
     if lvl and DRY:
         log("dry: brightness " + lvl)
+    elif lvl and backend.name() == "direct":
+        f, v = backend.kbd_brightness_file(), BRIGHT.index(lvl) if lvl in BRIGHT else 3
+        try:
+            with open(f, "w") as o:
+                o.write(str(v))
+        except OSError:
+            mx = up_max()                     # UPower, there with every desktop
+            if mx:
+                up_set(round(mx * v / 3))
     elif lvl:
         run(["asusctl", "leds", "set", lvl])
 
@@ -219,6 +276,12 @@ def read_ghelper_lighting():
         elif kl == "aura_mode" and isinstance(v, int):
             out["mode"] = GH_MODES.get(v, "Static")
             out["ghMode"] = v
+        elif kl == "aura_color2":
+            c = _gh_colour(v)
+            if c:
+                out["colour2"] = c
+        elif kl == "aura_speed" and isinstance(v, int):
+            out["speed"] = v
     on_ac = False
     for f in glob.glob("/sys/class/power_supply/*/online"):
         try:
@@ -236,7 +299,7 @@ def read_user_lighting():
     saved = {"bright": get_bright(), "mode": "Static", "colour": "ffffff"}
     gh = read_ghelper_lighting()
     if gh:
-        saved.update({k: v for k, v in gh.items() if k in ("colour", "mode", "ghMode")})
+        saved.update({k: v for k, v in gh.items() if k in ("colour", "mode", "ghMode", "colour2", "speed")})
         live = saved["bright"]
         if gh.get("gh_bright"):
             saved["bright"] = gh["gh_bright"]
@@ -264,7 +327,7 @@ def read_user_lighting():
 
 def capture(interrupted=False):
     """Save the user's lighting once, before the first override, and wake the keyboard."""
-    if not asusd_up():
+    if not colours_ok():
         if not os.path.exists(SAVED):
             json.dump({"upower": up_get(), "mode": "Static", "colour": "ffffff", "bright": "high"}, open(SAVED, "w"))
         return json.load(open(SAVED))
@@ -319,13 +382,16 @@ def finish_restore():
         # asusd relights the keys whenever an effect is applied, so re-applying the colour now would flash.
         # Switch off (keys are already black) and put the colour back the next time the backlight comes on.
         set_bright("off")
-        json.dump({"mode": mode, "colour": c, "perKey": bool(per_key)}, open(DEFER, "w"))
+        json.dump({"mode": mode, "colour": c, "perKey": bool(per_key), "ghMode": s.get("ghMode", 0),
+                   "colour2": s.get("colour2", "000000"), "speed": s.get("speed", 0)}, open(DEFER, "w"))
         os.remove(SAVED)
         log("off: colour re-apply deferred to next wake")
         return
     name = re.sub(r"(?<!^)(?=[A-Z])", "-", mode).lower()
     if per_key:
         pass                    # G-Helper's own colours per key are on the keys already: an effect would wipe them
+    elif direct():
+        restore_direct(s)
     elif name != "static":
         args = ["asusctl", "aura", "effect", name]
         if name in ("breathe", "pulse", "highlight", "laser", "ripple", "comet", "flash"):
@@ -369,7 +435,7 @@ def animate(keys):
     """keys: [(t_seconds, rgb), ...] ascending. Interpolates with sine easing, as fast as asusctl allows.
     Without asusd, the same curve drives the keyboard's brightness steps (colour -> luminance)."""
     global _up_last
-    if not asusd_up():
+    if not colours_ok():
         mx = up_max()
         if not mx:
             log("UPower keyboard backlight not available either; nothing to animate")
@@ -418,7 +484,7 @@ def animate(keys):
         (ta, ca), (tb, cb) = keys[i], keys[i + 1]
         u = 0 if tb <= ta else (t - ta) / (tb - ta)
         set_colour(mix(ca, cb, ease(max(0.0, min(1.0, u)))))
-        time.sleep(0.008)
+        time.sleep(0.016 if direct() else 0.008)     # HID: a frame like Windows; asusctl: as fast as it answers
     if _calls:
         log("fade: %d steps, avg %.0f ms per asusctl call, started %.0f ms after the panel"
             % (len(_calls), 1000 * sum(_calls) / len(_calls), 1000 * (t_first - t0)))
@@ -434,6 +500,14 @@ def pulse_keys(start, target, t_in, fade, pulses, back_to=None, back_time=0.22, 
     if back_to is not None:
         keys.append((t + back_time, back_to))
     return keys
+
+
+def restore_direct(s):
+    """G-Helper's own lighting back on the keyboard, as G-Helper applies it: its hardware mode (0-19) with both colours and the
+    speed. Its software effects (20 and up) G-Helper draws itself and takes back."""
+    k, mode = direct(), s.get("ghMode", 0)
+    if k and isinstance(mode, int) and mode < 20:
+        k.hardware(mode, rgb(s.get("colour", "ffffff")), rgb(s.get("colour2", "000000")), s.get("speed", 0))
 
 
 # ---------- a colour per key ----------
@@ -561,7 +635,10 @@ def main():
                     keys.send(pk.rest_deck(gh_config(), rgb(d.get("colour", "ffffff")), False))
                     log("wake: re-applied G-Helper's colours per key")
                 return
-            if asusd_up():
+            if direct():
+                restore_direct(d)
+                log("wake: re-applied G-Helper's lighting")
+            elif asusd_up():
                 set_colour(rgb(d.get("colour", "ffffff")))
                 log("wake: re-applied colour %s" % d.get("colour"))
         return

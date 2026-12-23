@@ -192,7 +192,7 @@ Window {
             const z = Object.assign({}, partState)
             const part = setup.parts.find(p => p.key === key)
             if (s === "ok" && z[key] !== "ok" && z[key] !== "here") landed++
-            z[key] = s === "ok" && part && part.state === "here" ? "here" : s
+            z[key] = s === "ok" && part && (part.state === "here" || part.state === "l.asusctl.direct") ? part.state : s
             partState = z
             if (s === "run" && part) { bigText = part.name; smallText = key === "asusctl" ? tr("l.approve") : tr("run") }
             const n = Math.max(1, setup.parts.length)
@@ -404,7 +404,7 @@ Window {
                                 Rectangle {
                                     id: light
                                     x: 20; y: 28 + index * 48; width: 8; height: 8; radius: 4
-                                    color: st === "here" || st === "ok" ? orbit.profileColors[0] : st === "run" ? cAmber : st === "fail" ? cFail : cTrack
+                                    color: st === "here" || st === "ok" || st === "l.asusctl.direct" ? orbit.profileColors[0] : st === "run" ? cAmber : st === "fail" ? cFail : cTrack
                                     Behavior on color { ColorAnimation { duration: 260; easing.type: Easing.InOutSine } }
                                     SequentialAnimation on opacity { running: st === "run"; loops: Animation.Infinite
                                         NumberAnimation { to: 0.3; duration: 450; easing.type: Easing.InOutSine }

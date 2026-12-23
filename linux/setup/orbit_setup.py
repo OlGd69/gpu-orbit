@@ -215,6 +215,11 @@ def panel_route(on):
     return run(cmd, 20)
 
 
+def asusctl_installable():
+    """Whether _root_asusctl has a source for asusctl here: Fedora's COPR, openSUSE, Arch."""
+    return bool(shutil.which("dnf") or shutil.which("zypper") or shutil.which("pacman"))
+
+
 def remove_package():
     """(rc, output) of removing the gpu-orbit package with the system's package manager; (None, "") when it isn't installed
     as a package (a copy from the repository)."""
@@ -382,11 +387,15 @@ class Setup(QObject):
         self._panels = sorted(ps, key=lambda p: -((2 if p.get("tray") else 0) + (1 if p.get("screen") == 0 else 0)))
         self._parts = [
             {"key": "ghelper", "name": "G-Helper", "state": "here" if gh else "l.ghelper.get", "version": ""},
-            {"key": "asusctl", "name": "asusctl", "state": "here" if asusctl else "get", "version": av if re.match(r"^[\d.]+$", av or "") else ""},
+            # where the system can't install asusctl (Debian, Ubuntu), Orbit writes to the keyboard and battery itself (backend.py)
+            {"key": "asusctl", "name": "asusctl", "state": "here" if asusctl else "get" if asusctl_installable() else "l.asusctl.direct",
+             "version": av if re.match(r"^[\d.]+$", av or "") else ""},
             {"key": "orbit", "name": "Orbit", "state": "included", "version": build_name()},
         ]
         if self._demo:
             self._parts[0]["state"] = self._parts[1]["state"] = "here"
+            if os.environ.get("ORBIT_SETUP_DEMO_DIRECT") == "1":       # the demo as Debian or Ubuntu see it
+                self._parts[1]["state"] = "l.asusctl.direct"
         # dual boot
         d = self._dual
         if self._demo:
@@ -445,7 +454,7 @@ class Setup(QObject):
                     return self.ended.emit("l.err.efi", err)
             # root, once, only for what is missing
             self.told.emit("ghelper", "ok" if self._parts[0]["state"] == "here" else "fail")
-            if self._parts[1]["state"] != "here":
+            if self._parts[1]["state"] == "get":
                 self.told.emit("asusctl", "run")
                 rc, out = self._root_asusctl()
                 if rc != 0:

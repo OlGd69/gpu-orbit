@@ -87,7 +87,8 @@ Click Remove Orbit at the bottom of the settings, or uninstall GPU Orbit from Wi
 ## Linux
 
 There's a widget for KDE Plasma 6, an extension for GNOME and a tray icon for other desktops. You need
-[G-Helper for Linux](https://github.com/utajum/g-helper-linux) and asusctl. The setup installs asusctl if it's missing.
+[G-Helper for Linux](https://github.com/utajum/g-helper-linux). Where your system packages asusctl (Fedora, openSUSE, Arch), the setup
+installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubuntu don't, so there Orbit sets them itself, the way G-Helper does.
 
 | System | File | Tested |
 |---|---|---|

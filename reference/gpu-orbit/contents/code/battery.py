@@ -13,7 +13,7 @@ for the processor's draw, asusd's saved config for a one-shot full charge in pro
 Capacity history: our own daily samples in ~/.local/share/gpu-orbit/battery-history.json.
 """
 import json
-import math, os, re, time, datetime, glob
+import math, os, re, sys, time, datetime, glob
 
 RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "gpu-orbit")
 STATE = os.path.join(RUN, "battery-state.json")                    # smoothing + last RAPL sample
@@ -508,12 +508,32 @@ def reading():
             full_at = k
     rating, loss, span = rate_history({k: v for k, v in hist.items() if k != "design"}, design_mwh)
 
-    # one-shot full charge (asusctl battery oneshot): asusd keeps the limit to go back to
+    # one-shot full charge: asusd keeps the limit to go back to (asusctl battery oneshot); without asusctl, limit.py keeps it
+    # in oneshot.json and this puts it back once the battery is full
     once = False
-    ron = rd("/etc/asusd/asusd.ron", "")
+    import backend
+    ron = rd("/etc/asusd/asusd.ron", "") if backend.name() == "asusctl" else ""
     m = re.search(r"base_charge_control_end_threshold:\s*(\d+)", ron or "")
     if m and int(m.group(1)) > 0 and limit == 100:
         once = True
+    shot = os.path.expanduser("~/.local/share/gpu-orbit/oneshot.json")
+    if os.path.exists(shot):
+        try:
+            base = int(json.load(open(shot)).get("base", 0))
+        except (OSError, ValueError, TypeError):
+            base = 0
+        full_now = rd(b + "/status", "").strip() == "Full" or num(b + "/capacity", 0) >= 100
+        if limit != 100 or not 20 <= base < 100:
+            os.remove(shot)                   # changed since, or nothing to go back to
+        elif full_now:
+            import subprocess
+            r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "limit.py"), str(base)],
+                               capture_output=True, text=True, timeout=20)
+            if r.returncode == 0:
+                os.remove(shot) if os.path.exists(shot) else None
+            limit = base if r.returncode == 0 else limit
+        else:
+            once = True
 
     ch = usbc_charger() if source == "usbc" else None
     # readings that failed this time (the widget shows a dash, and a problem once one lasts 15 s)
