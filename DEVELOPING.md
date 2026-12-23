@@ -40,11 +40,11 @@ Three kinds of build. The kind is fixed when it is built, and shown in the setup
 
 ### Other laptops
 
-Look, don't assume: a part shows only if the laptop has the hardware for it, found by reading it (`helper\src\Laptop.cs`). Something that never
-worked here isn't there, and shows nothing at all. Something that worked before and doesn't now is a fault, and says so. Model names decide only what can't be
-read: which keyboards are white or have zones, and which charge limits G-Helper takes.
+`helper\src\Laptop.cs` reads the hardware to find out what the laptop has. Anything that has never worked on it is hidden. If something worked before and
+stops, it's shown as an error. The model name is only used for what can't be read: which keyboards are white or have zones, and which charge limits
+G-Helper accepts.
 
-Orbit writes one firmware value, the MUX (`0x00090016`), and only as Windows restarts. Eco and everything else goes through G-Helper. Please keep it that way.
+Orbit writes one firmware value, the MUX (`0x00090016`), and only as Windows restarts. Changes to Eco and everything else have to go through G-Helper.
 
 ## Linux
 

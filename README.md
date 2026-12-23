@@ -1,118 +1,112 @@
 # GPU Orbit
 
-Shows your ASUS laptop's GPU mode, power profile and battery in the Windows 11 taskbar, and changes them from one menu.
-It works on top of [G-Helper](https://github.com/seerge/g-helper). There is a [Linux version](#linux) too.
+A taskbar widget for ASUS laptops on Windows 11. It shows the GPU mode, power profile and battery, and you can change them from its menu.
+It needs [G-Helper](https://github.com/seerge/g-helper) and uses it to switch modes. There's a [Linux version](#linux) as well.
 
 <p align="center"><img src="docs/widget.png" width="620" alt="The widget in Eco, Hybrid and Ultimate, with the ring at Silent, Balanced and Turbo"></p>
 
-**[Download OrbitSetup.exe](../../releases)** · [Which laptops](#which-laptops) · [Problems](#if-something-goes-wrong) · [Remove it](#remove-it)
+[Download](../../releases) (Windows and Linux)
 
-> [!NOTE]
-> Orbit is in beta. It was built and tested on one laptop, a ROG Zephyrus G14 2025 (GA403WR). See [Which laptops](#which-laptops) before installing it on another.
+This is a beta. I've only tested it on my own laptop, a 2025 Zephyrus G14 (GA403WR), so read [Which laptops](#which-laptops) first if yours is different.
 
-## What it does
+## Using it
 
 <p align="center"><img src="docs/menu.png" width="560" alt="The menu with its settings open"></p>
 
-**In the taskbar**
-- The centre is the GPU mode: Eco, Hybrid (G-Helper calls it Standard) or Ultimate. The ring is the power profile: Silent, Balanced or Turbo.
-- The bar under the text is power: green while charging, orange on battery, white when plugged in without charging.
-- A restart symbol appears while a change is waiting for a restart.
+The dot in the middle and the text show the GPU mode: Eco, Hybrid (called Standard in G-Helper) or Ultimate. The ring around it shows the power profile.
+The line under the text is power draw. It's green when charging, orange on battery and white when plugged in but not charging. If a change needs a
+restart, a restart symbol shows up next to the text.
 
-**In the menu** (left click)
-- **GPU mode and power profile**: use the arrows, swipe sideways on the touchpad, or tilt the mouse wheel.
-- **Optimized**: Eco on battery, Hybrid when plugged in.
-- **Battery**: health, charging speed, time left and the charge limit. Click the limit to change it.
-- **Keyboard sync**: the keyboard lights up in the colour of the new mode, then goes back to your own lighting.
-- **Fn Lock**, and app updates from winget and Windows.
-- The pencil rearranges or hides tiles. The gear opens the settings: font, position, language and what runs in the background.
+Left click opens the menu and right click opens G-Helper. In the menu you can:
 
-A right click on the widget opens G-Helper. Orbit speaks English, German, French, Spanish, Portuguese, Chinese (Simplified and Traditional), Japanese and Turkish.
+- switch GPU mode and power profile with the arrows, a sideways swipe or a tilting mouse wheel
+- turn on Optimized, which uses Eco on battery and Hybrid when plugged in
+- see battery health, charging speed and time left, and set a charge limit by clicking it
+- have the keyboard flash in the new mode's colour when you switch
+- toggle Fn Lock
+- install app updates from winget and Windows Update
 
-## Install
+The pencil lets you move or hide tiles. The gear has the settings, including font, language and where the widget sits on the taskbar.
 
-You need Windows 11 and an ASUS laptop.
+It's translated into German, French, Spanish, Portuguese, Chinese (Simplified and Traditional), Japanese and Turkish. The translations are by machine
+and haven't been checked, so corrections are welcome.
 
-1. Download `OrbitSetup.exe` from [Releases](../../releases) and open it.
-2. The file isn't signed, so Windows may say "Windows protected your PC". Choose **More info**, then **Run anyway**. To check the file first, compare
-   its SHA-256 with the one GitHub shows beside the download: `Get-FileHash OrbitSetup.exe`.
-3. Follow the setup. It asks for administrator approval once. The taskbar may flash while the widget is put in.
+## Installing
 
-The setup downloads what is missing through winget and leaves what you already have alone:
+1. Download `OrbitSetup.exe` from [Releases](../../releases) and run it.
+2. The file isn't signed, so Windows will probably show "Windows protected your PC". Click More info, then Run anyway.
+3. Go through the setup. It asks for admin rights once, and the taskbar may flash while the widget is added.
 
-| | What for |
-|---|---|
-| [G-Helper](https://github.com/seerge/g-helper) | changes the modes; Orbit asks it to |
-| [Windhawk](https://windhawk.net) | puts the widget into the taskbar |
-| .NET 8 | runs Orbit's helper |
+If you don't have them yet, it also installs G-Helper, [Windhawk](https://windhawk.net) (which puts the widget in the taskbar) and .NET 8, using winget.
 
-New versions of Orbit appear in the menu, and nothing is downloaded until you click.
+New versions show up in the menu and install when you click them.
 
 ## Which laptops
 
-Orbit looks for what your laptop has and leaves out the rest. **Settings → Features** lists what it found.
-
 | Laptop | |
 |---|---|
-| ROG Zephyrus G14 2025 (GA403WR) | tested |
-| Other laptops with a single-colour RGB keyboard, such as the Zephyrus G14 and G16 from 2024 on | should work, not tested |
-| Keyboards with zones or a colour per key (Strix, SCAR) | not tested; Keyboard sync starts switched off |
-| AMD graphics, no Ultimate mode, or no separate GPU (some TUF, Flow and Zenbook) | not tested |
+| Zephyrus G14 2025 (GA403WR) | tested |
+| Others with a single-colour RGB keyboard, like the 2024 and later G14 and G16 | should work, not tested |
+| Zone or per-key RGB keyboards (Strix, SCAR) | not tested, keyboard flashing is off by default |
+| AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | not tested |
 
-If you try it on another laptop, please [open an issue](../../issues) and say what worked. **Copy diagnostics** in the settings gives you text to
-paste. It has no user name, serial number or list of apps in it.
+Features your laptop doesn't have are hidden. Settings > Features shows what was found.
 
-## What it changes on your laptop
+If you try it on something else, please [open an issue](../../issues) and say how it went, even if everything worked. "Copy diagnostics" in the settings
+gives you text to paste in. It doesn't include your user name, serial number or installed apps.
 
-- **GPU mode, power profile, charge limit and Fn Lock** go through G-Helper. For the charge limit and Fn Lock, Orbit changes that one setting in
-  G-Helper's file and restarts G-Helper.
-- **Ultimate** needs a restart. Orbit can queue it, and then writes one value to the laptop's firmware as Windows restarts. That is only
-  on by default for the 2025 Zephyrus G14, where it was tested. On others the arrow opens G-Helper, unless you turn on **Queue Ultimate**.
-- **Keyboard lighting** is only written during an animation. Your own lighting comes back afterwards.
-- **The taskbar**: the widget runs inside Windows Explorer, through Windhawk.
+## What it changes
 
-## Privacy
+GPU mode and power profile are switched by G-Helper. To set the charge limit or Fn Lock, Orbit edits that setting in G-Helper's config file and
+restarts G-Helper.
 
-Orbit doesn't collect any data. It asks GitHub once a day whether there is a new version, and sends nothing about you or the laptop. If you
-turn on **App updates**, it also checks winget and Windows Update every hour. Both can be turned off in Settings → Services.
+Ultimate needs a restart. Orbit can queue it for you, and to do that it writes one value (the GPU MUX) to the laptop's firmware while Windows is
+restarting. This is only on by default for the 2025 G14. On other laptops the arrow opens G-Helper instead, unless you turn on Queue Ultimate in
+the settings.
 
-## If something goes wrong
+The widget runs inside Windows Explorer. Keyboard lighting goes back to your own settings after each animation.
 
-- **The taskbar misbehaves or keeps restarting:** open Windhawk, choose GPU Orbit and click **Disable**. If you can't reach the Start menu, press
-  Ctrl+Shift+Esc and use **Run new task** to open `C:\Program Files\Windhawk\windhawk.exe`.
-- **The widget is dimmed:** Orbit's helper has stopped. Open Settings → Services and click **Start**.
-- **Eco doesn't switch on:** a program is probably still using the GPU. Close games and other heavy programs and try again, or right click the widget and
-  switch in G-Helper.
-- **Anything else:** [open an issue](../../issues) with the text from **Copy diagnostics**. The logs are in `%LOCALAPPDATA%\gpu-orbit`.
+Nothing is collected or sent anywhere. Orbit checks GitHub for a new version once a day, and if you turn on app updates it checks winget and Windows Update
+every hour. You can turn both off in Settings > Services.
 
-## Remove it
+## Problems
 
-Use **Remove Orbit** at the bottom of the settings, or remove GPU Orbit in Windows' list of installed apps. G-Helper, Windhawk and .NET stay, as
-other things may use them.
+**The taskbar is broken or keeps restarting.** Open Windhawk, pick GPU Orbit and click Disable. If the Start menu won't open, press Ctrl+Shift+Esc,
+click Run new task and enter `C:\Program Files\Windhawk\windhawk.exe`.
+
+**The widget is dimmed.** Its background program has stopped. Click Start in Settings > Services.
+
+**Eco won't turn on.** Something is still using the GPU. Close any games and try again, or switch in G-Helper.
+
+For anything else, [open an issue](../../issues) and paste in the text from Copy diagnostics. Logs are in `%LOCALAPPDATA%\gpu-orbit`.
+
+## Uninstalling
+
+Click Remove Orbit at the bottom of the settings, or uninstall GPU Orbit from Windows' installed apps. G-Helper, Windhawk and .NET are left installed.
 
 ## Linux
 
-The same widget for KDE Plasma 6, a GNOME extension, and a tray icon for other desktops. It needs
-[G-Helper for Linux](https://github.com/utajum/g-helper-linux) and asusctl; Orbit Setup installs asusctl if it is missing.
+There's a widget for KDE Plasma 6, an extension for GNOME and a tray icon for other desktops. You need
+[G-Helper for Linux](https://github.com/utajum/g-helper-linux) and asusctl. The setup installs asusctl if it's missing.
 
 | System | File | Tested |
 |---|---|---|
-| Fedora 45 | `.rpm` | on the laptop above |
-| Debian 13, Ubuntu 26.04 or later | `.deb` | Debian 13 and Ubuntu 26.10, in a container |
-| Arch, CachyOS, EndeavourOS | `.pkg.tar.zst` | Arch, in a container |
+| Fedora 45 | `.rpm` | yes, on my laptop |
+| Debian 13, Ubuntu 26.04 or later | `.deb` | Debian 13 and Ubuntu 26.10, only in a container |
+| Arch, CachyOS, EndeavourOS | `.pkg.tar.zst` | Arch, only in a container |
 | Bazzite, Kinoite, openSUSE | `.rpm` | no |
 
-Install the file, then open **Orbit Setup**. With Windows and Linux on the same laptop, Orbit can share the charge limit and battery history
-between them: turn on **Dual boot** in the setup.
+Install the file from [Releases](../../releases), then open Orbit Setup.
 
-## Build it yourself
+If you dual boot, turn on Dual boot in the setup and both systems will share the charge limit and battery history.
+
+## Building
 
 See [DEVELOPING.md](DEVELOPING.md).
 
 ## Licence
 
-GPU Orbit is free software under the [GNU General Public License, version 3](LICENSE), and comes with no warranty. What it knows about the
-keyboard, the device ids and the charge limits comes from reading G-Helper, also GPL-3.0. Google Sans Flex is under the
-[SIL Open Font License](fonts/OFL.txt), and Material Symbols under the [Apache License 2.0](fonts/MaterialSymbols-LICENSE.txt).
+[GPL-3.0](LICENSE). A lot of this, including the keyboard protocol and device IDs, was worked out from G-Helper's source, which is also GPL-3.0.
+The fonts are Google Sans Flex ([OFL](fonts/OFL.txt)) and Material Symbols ([Apache 2.0](fonts/MaterialSymbols-LICENSE.txt)).
 
-Not affiliated with or endorsed by ASUS, NVIDIA, AMD or Google. ASUS, ROG and TUF are trademarks of ASUSTeK.
+Not affiliated with ASUS, NVIDIA, AMD or Google.
