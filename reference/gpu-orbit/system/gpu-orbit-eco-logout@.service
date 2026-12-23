@@ -1,0 +1,13 @@
+# GPU Orbit: apply G-Helper's scheduled Eco at logout (see gpu-orbit-eco-logout.sh). The instance is the user name:
+# the widget starts gpu-orbit-eco-logout@<you>.service just before it logs you out, and polkit
+# (50-gpu-orbit-eco-logout.rules) lets each local, active user start only their own.
+[Unit]
+Description=GPU Orbit: apply scheduled Eco after %i logs out
+# only when G-Helper has scheduled Eco
+ConditionPathExists=/etc/ghelper/pending-gpu-mode
+
+[Service]
+Type=oneshot
+Environment=GPU_ORBIT_USER=%i
+ExecStart=/bin/bash /usr/local/lib/gpu-orbit/gpu-orbit-eco-logout.sh
+TimeoutStartSec=6min

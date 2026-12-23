@@ -1,0 +1,7 @@
+{
+  "uuid": "gpu-orbit@oliver.github.io",
+  "name": "GPU Orbit",
+  "description": "The GPU mode and power profile of an ASUS laptop in the top bar, with GPU Orbit's menu. Needs GPU Orbit (orbit-panel) installed and set up.",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/OlGd69/gpu-orbit"
+}

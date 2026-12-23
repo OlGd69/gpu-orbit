@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="lastPending" type="String">
+      <default></default>
+    </entry>
+    <entry name="widgetResultSeen" type="String">
+      <default></default>
+    </entry>
+    <entry name="ecoResultSeen" type="String">
+      <default></default>
+    </entry>
+    <entry name="keyboardSync" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="dgpuKeyboard" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="menuLayout" type="String">
+      <default></default>
+    </entry>
+    <entry name="font" type="String">
+      <default>Google Sans Flex</default>
+    </entry>
+    <entry name="addedFonts" type="StringList">
+      <default></default>
+    </entry>
+    <entry name="fontWeight" type="Int">
+      <default>500</default>
+    </entry>
+  </group>
+</kcfg>

@@ -1,0 +1,11 @@
+# as the rpm's %post/%preun: the one root part, on from the first install (it writes nothing until Orbit Setup asks)
+post_install() {
+    systemctl daemon-reload >/dev/null 2>&1 || :
+    systemctl enable --now gpu-orbit-esp.socket >/dev/null 2>&1 || :
+}
+pre_remove() {
+    systemctl disable --now gpu-orbit-esp.socket >/dev/null 2>&1 || :
+}
+post_remove() {
+    systemctl daemon-reload >/dev/null 2>&1 || :
+}

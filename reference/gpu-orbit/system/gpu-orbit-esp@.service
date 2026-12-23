@@ -1,0 +1,24 @@
+# GPU Orbit: one request to the files shared with Windows (gpu-orbit-esp.py). Writes only EFI/Orbit on the EFI partition.
+[Unit]
+Description=GPU Orbit: files shared with Windows (request)
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/gpu-orbit/gpu-orbit-esp.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=30
+# what it may touch: the EFI partition (where it's mounted), read the disks for the hibernation check, nothing else
+ProtectSystem=strict
+ReadWritePaths=-/boot/efi -/efi -/boot
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SYS_ADMIN CAP_FOWNER

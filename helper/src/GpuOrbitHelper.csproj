@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>GpuOrbitHelper</AssemblyName>
+    <RootNamespace>GpuOrbit</RootNamespace>
+    <Version>0.2.0</Version>
+    <!-- single-file, framework-dependent (.NET 8 runtime is installed) -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- dev | beta | release: see Channels in orbit.ps1 -->
+    <OrbitChannel Condition="'$(OrbitChannel)' == ''">dev</OrbitChannel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="OrbitChannel" Value="$(OrbitChannel)" />
+  </ItemGroup>
+
+</Project>

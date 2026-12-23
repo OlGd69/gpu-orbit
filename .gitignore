@@ -1,0 +1,12 @@
+# build output and logs
+helper/publish/
+setup/publish/
+helper/src/bin/
+helper/src/obj/
+helper/probe/probe.log
+*.user
+
+# packaged plasmoid builds and Python caches
+reference/*.plasmoid
+**/__pycache__/
+linux/dist/

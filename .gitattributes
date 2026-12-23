@@ -1,0 +1,14 @@
+# Normalise text to LF in the repo; Windows files may check out as CRLF locally.
+* text=auto
+
+# The Plasma port runs on Linux: always LF, also in a Windows checkout.
+reference/** text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.qml text eol=lf
+
+# Windows scripts are fine either way; keep CRLF on Windows checkouts.
+*.ps1 text eol=crlf
+
+*.ttf binary
+*.png binary

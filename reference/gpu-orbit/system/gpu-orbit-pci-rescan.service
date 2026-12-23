@@ -1,0 +1,12 @@
+# GPU Orbit: bring the NVIDIA dGPU back after Eco -> Standard.
+# On this machine G-Helper's Eco removes the dGPU from the PCI bus, and on Standard it deletes its
+# block but doesn't rescan, so the card would only return at the next boot. The widget starts this
+# (no password, see 50-gpu-orbit-rescan.rules) when G-Helper says Standard and the card is missing.
+[Unit]
+Description=GPU Orbit: PCI rescan to bring the dGPU back after Eco
+
+[Service]
+Type=oneshot
+# Refuse while G-Helper's Eco block is still in place: the udev rule would just remove the card again.
+ExecCondition=/bin/sh -c '! ls /etc/udev/rules.d/*ghelper-remove-dgpu*.rules >/dev/null 2>&1'
+ExecStart=/bin/sh -c 'echo 1 > /sys/bus/pci/rescan'

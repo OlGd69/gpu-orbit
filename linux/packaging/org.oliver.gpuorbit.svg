@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38" width="128" height="128">
+  <!-- the orbit: Balanced (two arcs lit) and Hybrid, as the widget draws it -->
+  <g fill="none" stroke-width="2.8" stroke-linecap="round">
+    <path d="M20.36 6.07 A13 13 0 0 1 30.87 26.5" stroke="#ffffff" stroke-opacity="0.09"/>
+    <path d="M20.36 6.07 A13 13 0 0 1 30.87 26.5" stroke="#5fdcec"/>
+    <path d="M28.15 28.2 A13 13 0 0 1 6.65 23.0" stroke="#5fdcec"/>
+    <path d="M6.0 20.4 A13 13 0 0 1 17.6 6.1" stroke="#ffffff" stroke-opacity="0.18"/>
+  </g>
+  <circle cx="19" cy="19" r="6.9" fill="#f5d361" stroke="#f5d361" stroke-width="1.5"/>
+</svg>

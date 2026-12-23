@@ -1,0 +1,15 @@
+Package: gpu-orbit
+Version: @VERSION@
+Architecture: all
+Maintainer: GPU Orbit <171066858+OlGd69@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtqml, python3-pyside6.qtquick, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, python3-pyside6.qtwidgets, python3-pyside6.qtdbus, libxcb-cursor0, qml6-module-qt5compat-graphicaleffects, qml6-module-qtquick-layouts, qml6-module-qtquick-dialogs, libglib2.0-bin, systemd
+Recommends: ntfs-3g
+Section: utils
+Priority: optional
+Homepage: https://github.com/OlGd69/gpu-orbit
+Description: GPU mode, power profile and battery for ASUS laptops, in the panel
+ Orbit shows the GPU mode, the power profile and the battery of an ASUS laptop in
+ the desktop's panel, and changes them through G-Helper and asusctl. Orbit Setup
+ turns it on for each user, and can share the charge limit and battery history
+ with Orbit on Windows on the same laptop.

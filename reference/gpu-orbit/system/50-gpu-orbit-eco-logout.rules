@@ -1,0 +1,10 @@
+// GPU Orbit: a local, active user may start gpu-orbit-eco-logout@<their own name>.service without a password
+// (only that unit, only "start"). It waits for their session to end, then applies G-Helper's scheduled Eco.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "gpu-orbit-eco-logout@" + subject.user + ".service" &&
+        action.lookup("verb") == "start" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

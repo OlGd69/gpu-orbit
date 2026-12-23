@@ -1,0 +1,10 @@
+// GPU Orbit: a local, active user may start gpu-orbit-pci-rescan.service without a password (only that unit, only
+// "start"). It asks the kernel to look for the dGPU again after Eco -> Standard; nothing else.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "gpu-orbit-pci-rescan.service" &&
+        action.lookup("verb") == "start" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

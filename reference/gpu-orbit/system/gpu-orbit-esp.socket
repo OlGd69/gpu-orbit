@@ -1,0 +1,14 @@
+# GPU Orbit: the files shared with Windows on the EFI partition (see gpu-orbit-esp.py). Only root can open that
+# partition, so each request starts gpu-orbit-esp@.service as root for a moment; nothing runs in between.
+# Who may ask is checked by the service (root, wheel, sudo, admin).
+[Unit]
+Description=GPU Orbit: files shared with Windows on the EFI partition
+
+[Socket]
+ListenStream=/run/gpu-orbit-esp.sock
+SocketMode=0666
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,631 @@
+#!/usr/bin/python3 -I
+"""Orbit Setup for Linux: the same pages as the Windows setup (setup/ in the repo), in QML on PySide6.
+
+Pages: Welcome (the O of Orbit is the live orbit; build; language), Permissions, Dual boot (only when Windows is on this
+laptop), Install. Texts: strings.json, made from setup/Strings.cs by
+`linux/orbit.sh strings`, plus strings-linux.json for what Linux says differently.
+
+The package (gpu-orbit.spec) has already put every file in place, switched off. "Install" turns on what was chosen, for
+this user: the helper's service, the widget in the panel, dual boot. Nothing is changed before that click. Root is asked
+for once, and only when a step needs it (asusctl missing).
+
+  orbit-setup                    the setup
+  orbit-setup --remove           take Orbit out: this user's part, then the package (one password prompt)
+  orbit-setup --page dual        open on that page
+  orbit-setup --only dual        only that page and its Install (the settings card's "Set up": dual boot later)
+Setup is a setup: once Orbit is installed its app-menu entry is hidden for this user, and Orbit is removed from
+the widget's settings card ("Remove Orbit"), which opens --remove.
+  orbit-setup --demo [again|single|auto]   reads and changes nothing; again: begun on Windows; single: no Windows here
+Log: ~/.cache/gpu-orbit/setup.log
+"""
+import json, os, re, shutil, subprocess, sys, threading, time
+
+from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QLocale, Qt
+from PySide6.QtGui import QGuiApplication, QFontDatabase, QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHARE = os.environ.get("GPU_ORBIT_SHARE", os.path.dirname(HERE))           # /usr/share/gpu-orbit in the package
+PLASMOID_ID = "org.oliver.gpuorbit"
+DATA = os.path.expanduser("~/.local/share/gpu-orbit")
+CACHE = os.path.expanduser("~/.cache/gpu-orbit")
+DUAL = os.path.join(DATA, "dual-boot-linux.json")
+CHOICES = os.path.join(DATA, "setup.json")
+LOG = os.path.join(CACHE, "setup.log")
+
+
+def log(*a):
+    os.makedirs(CACHE, exist_ok=True)
+    with open(LOG, "a") as f:
+        f.write(time.strftime("%F %T ") + " ".join(str(x) for x in a) + "\n")
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+def run(cmd, timeout=60):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return -1, str(e)
+
+
+def plasmoid_dir():
+    """The widget's files: the user's own copy (a development install) or the package's."""
+    for d in (os.path.expanduser(f"~/.local/share/plasma/plasmoids/{PLASMOID_ID}"), f"/usr/share/plasma/plasmoids/{PLASMOID_ID}"):
+        if os.path.isfile(os.path.join(d, "metadata.json")):
+            return d
+    return ""
+
+
+def code_dir():
+    d = plasmoid_dir()
+    return os.path.join(d, "contents", "code") if d else ""
+
+
+def build_name():
+    m = load(os.path.join(plasmoid_dir(), "metadata.json"), {}) if plasmoid_dir() else {}
+    v = (m.get("KPlugin") or {}).get("Version", "")
+    b = int(m.get("X-GPU-Orbit-Build", 1) or 1)
+    return v + (f" build {b}" if b > 1 else "")
+
+
+def os_name():
+    try:
+        for line in open("/etc/os-release"):
+            if line.startswith("NAME="):
+                return re.sub(r"[^A-Za-z0-9 .+-]", "", line[5:].strip().strip('"'))[:40].strip() or "Linux"
+    except OSError:
+        pass
+    return "Linux"
+
+
+def desktop():
+    d = (os.environ.get("XDG_CURRENT_DESKTOP") or "").upper()
+    return "plasma" if "KDE" in d else "gnome" if "GNOME" in d else "other"
+
+
+ENTRY = "org.oliver.gpuorbit.setup.desktop"
+
+# The panels, for the setup's choice: id, edge, screen (0 is the main one), whether it holds the system tray and the
+# clock, how many spacers, and whether something in it already stretches (a task manager).
+PANELS_JS = """
+var ps = panels(), r = [];
+for (var i = 0; i < ps.length; i++) {
+    var ws = ps[i].widgets(), tray = false, clock = false, spacers = 0, stretch = false;
+    for (var j = 0; j < ws.length; j++) {
+        var t = ws[j].type;
+        if (t == "org.kde.plasma.systemtray") tray = true;
+        if (t == "org.kde.plasma.digitalclock") clock = true;
+        if (t == "org.kde.plasma.panelspacer") spacers++;
+        if (t == "org.kde.plasma.icontasks" || t == "org.kde.plasma.taskmanager") stretch = true;
+    }
+    r.push({id: ps[i].id, loc: ps[i].location, screen: ps[i].screen, tray: tray, clock: clock, spacers: spacers, stretch: stretch});
+}
+print(JSON.stringify(r));
+"""
+
+# The widget into the panel and place picked in the setup. Places: "start" (after a launcher that leads), "middle"
+# (between two spacers; with one, a second goes after the widget), "end", "tray" and "clock" (just before them).
+# An unknown panel: the main screen's with the system tray, else any with one, else the first.
+ADD_WIDGET_JS = """
+var best = panelById(%d), place = "%s";
+if (!best) {
+    var ps = panels(), score = -1;
+    for (var i = 0; i < ps.length; i++) {
+        var ws = ps[i].widgets(), tray = false;
+        for (var j = 0; j < ws.length; j++) if (ws[j].type == "org.kde.plasma.systemtray") tray = true;
+        var s = (tray ? 2 : 0) + (ps[i].screen == 0 ? 1 : 0);
+        if (s > score) { score = s; best = ps[i]; }
+    }
+}
+if (best) {
+    var ws = best.widgets(), order = [];
+    for (var j = 0; j < ws.length; j++) order.push({t: ws[j].type, i: ws[j].index});
+    order.sort(function (a, b) { return a.i - b.i; });
+    var spacers = [], at = -1, launchers = ["org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash"];
+    for (var j = 0; j < order.length; j++) if (order[j].t == "org.kde.plasma.panelspacer") spacers.push(order[j].i);
+    for (var j = 0; j < order.length; j++) {
+        if (place == "tray" && order[j].t == "org.kde.plasma.systemtray") at = order[j].i;
+        if (place == "clock" && order[j].t == "org.kde.plasma.digitalclock") at = order[j].i;
+    }
+    if (place == "start") at = order.length && launchers.indexOf(order[0].t) >= 0 ? order[0].i + 1 : 0;
+    if (place == "middle" && spacers.length >= 2) at = spacers[1];
+    if (place == "middle" && spacers.length == 1) at = spacers[0] + 1;
+    if (at < 0 && place != "end") {             // what the place names isn't there (any more): next to the tray, else the end
+        for (var j = 0; j < order.length; j++) if (order[j].t == "org.kde.plasma.systemtray") at = order[j].i;
+    }
+    var w = best.addWidget("%s");
+    if (at >= 0) w.index = at;
+    if (place == "middle" && spacers.length == 1) { var sp = best.addWidget("org.kde.plasma.panelspacer"); sp.index = w.index + 1; }
+    print("added to panel " + best.id + " on screen " + best.screen + ", " + place + ", at " + w.index);
+}
+"""
+
+
+def hide_entry(hide):
+    """Setup is a setup: once Orbit is installed, its app-menu entry is hidden for this user (a copy of the package's
+    entry marked NoDisplay in ~/.local/share/applications); removing Orbit takes the copy away again."""
+    mine = os.path.join(os.path.expanduser("~/.local/share/applications"), ENTRY)
+    try:
+        if not hide:
+            if os.path.exists(mine):
+                os.remove(mine)
+            return
+        system = next((p for p in ("/usr/share/applications/" + ENTRY, "/usr/local/share/applications/" + ENTRY) if os.path.exists(p)), "")
+        if not system:                                   # a copy from the repository has no entry to hide
+            return
+        lines = [l for l in open(system).read().splitlines() if not l.startswith(("NoDisplay=", "Hidden="))]
+        os.makedirs(os.path.dirname(mine), exist_ok=True)
+        with open(mine, "w") as f:
+            f.write("\n".join(lines + ["NoDisplay=true", "# Written by Orbit Setup once Orbit was installed. Remove Orbit (its settings card) deletes it."]) + "\n")
+    except OSError as e:
+        log("app-menu entry:", repr(e))
+
+
+GNOME_EXT = "gpu-orbit@oliver.github.io"
+
+
+def bitlocker():
+    """Whether a drive here is BitLocker (udev's answer, through lsblk: no root)."""
+    rc, out = run(["lsblk", "-rno", "FSTYPE"], 10)
+    return rc == 0 and "BitLocker" in out.split()
+PANEL_ENTRY = os.path.expanduser("~/.config/autostart/gpu-orbit-panel.desktop")
+
+
+def panel_command():
+    """How to start orbit-panel (the tray route): the packaged command, or the copy next to this setup."""
+    exe = shutil.which("orbit-panel")
+    if exe:
+        return [exe]
+    return ["/usr/bin/python3", "-I", os.path.join(SHARE, "panel", "orbit_panel.py")]
+
+
+def panel_route(on):
+    """Outside Plasma: Orbit in the tray, from login (an autostart entry that starts it as its own user unit, so Remove
+    can stop it), and now. Not in a Plasma session (NotShowIn=KDE), where the widget is in the panel."""
+    unit = ["systemd-run", "--user", "--quiet", "--collect", "--unit=gpu-orbit-panel"] + \
+           [f"--setenv={v}" for v in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP",
+                                       "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS")]
+    run(["systemctl", "--user", "stop", "gpu-orbit-panel.service"], 20)
+    if not on:
+        if os.path.exists(PANEL_ENTRY):
+            os.remove(PANEL_ENTRY)
+        return 0, ""
+    cmd = unit + panel_command() + ["tray"]
+    os.makedirs(os.path.dirname(PANEL_ENTRY), exist_ok=True)
+    with open(PANEL_ENTRY, "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=GPU Orbit\nComment=GPU Orbit in the tray\n"
+                "Icon=org.oliver.gpuorbit\nExec=" + " ".join(cmd) + "\nNotShowIn=KDE;\nNoDisplay=true\n"
+                "X-GNOME-Autostart-enabled=true\n")
+    return run(cmd, 20)
+
+
+def remove_package():
+    """(rc, output) of removing the gpu-orbit package with the system's package manager; (None, "") when it isn't installed
+    as a package (a copy from the repository)."""
+    if shutil.which("rpm") and run(["rpm", "-q", "gpu-orbit"], 20)[0] == 0:
+        cmd = ["dnf", "-y", "remove", "gpu-orbit"] if shutil.which("dnf") else ["zypper", "-n", "remove", "gpu-orbit"]
+    elif shutil.which("dpkg-query") and run(["dpkg-query", "-W", "gpu-orbit"], 20)[0] == 0:
+        cmd = ["apt-get", "-y", "remove", "gpu-orbit"]
+    elif shutil.which("pacman") and run(["pacman", "-Q", "gpu-orbit"], 20)[0] == 0:
+        cmd = ["pacman", "-R", "--noconfirm", "gpu-orbit"]
+    else:
+        return None, ""
+    rc, out = run(["pkexec"] + cmd, 600)
+    log("remove package:", rc, out[-600:])
+    return rc, out
+
+
+def plasma_script(js):
+    rc, out = run(["gdbus", "call", "--session", "-d", "org.kde.plasmashell", "-o", "/PlasmaShell",
+                   "-m", "org.kde.PlasmaShell.evaluateScript", js], 20)
+    m = re.match(r"\('(.*)',\)$", out, re.S)
+    return rc, (m.group(1) if m else out)
+
+
+def widget_on_panel():
+    rc, out = plasma_script("var r=[]; panels().forEach(function(p){p.widgets().forEach(function(w){r.push(w.type)})}); print(r.join(','))")
+    return rc == 0 and PLASMOID_ID in out.split(",")
+
+
+# ---------------------------------------------------------------- the EFI partition (gpu-orbit-esp, root, socket activated)
+def esp_ask(linux=None, confirmed=False):
+    import socket
+    req = {} if linux is None else {"linux": linux}
+    if confirmed:
+        req["confirmed"] = True
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(25)
+            c.connect("/run/gpu-orbit-esp.sock")
+            c.sendall((json.dumps(req) + "\n").encode())
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = c.recv(65536)
+                if not chunk:
+                    break
+                raw += chunk
+        return json.loads(raw.decode() or "{}")
+    except (OSError, ValueError) as e:
+        return {"error": str(e)}
+
+
+def ours_for_windows():
+    """linux.json's content: the helper's own code builds it (shared.py), so it is the same object either way."""
+    sys.path.insert(0, code_dir())
+    import shared
+    return shared.Shared().ours()
+
+
+class Setup(QObject):
+    changed = Signal()
+    told = Signal(str, str)          # part key, state: run | ok | fail
+    ended = Signal(str, str)         # "" or an error key, its argument
+    dualChanged = Signal()
+    addYourselfChanged = Signal()
+
+    def __init__(self, demo, remove):
+        super().__init__()
+        self.addYourself = False         # Plasma didn't take the widget: the last page says how to add it
+        self._panels = []                # [{id, loc, screen, tray}], the best first
+        self._demo = demo
+        self._remove = remove
+        self._strings = load(os.path.join(HERE, "strings.json"), {"codes": ["en"], "names": ["English"], "t": {}})
+        extra = load(os.path.join(HERE, "strings-linux.json"), {})
+        self._strings["t"].update(extra)
+        codes = self._strings["codes"]
+        saved = load(CHOICES, {}).get("language", "")
+        sysl = QLocale.system().name().replace("_", "-")
+        self._lang = codes.index(saved) if saved in codes else next(
+            (i for i, c in enumerate(codes) if sysl == c or sysl.split("-")[0] == c or
+             (c == "zh-Hans" and sysl in ("zh-CN", "zh-SG")) or (c == "zh-Hant" and sysl in ("zh-TW", "zh-HK"))), 0)
+        self._dual = {"windows": False, "other": "", "mine": "", "name": "Windows", "waiting": False, "wants": False,
+                      "locked": False}
+        self._parts = []
+        self.look()
+
+    # ---- texts
+    @Property(bool, constant=True)
+    def savedApps(self):
+        """The app updates choice made at the last install (the setup's own name for it), for --only."""
+        c = load(CHOICES, {})
+        return bool(c.get("appUpdates", c.get("apps", False)))
+
+    @Property("QVariantList", notify=changed)
+    def panels(self):
+        return self._panels
+
+    @Property(bool, notify=addYourselfChanged)
+    def addWidgetYourself(self):
+        return self.addYourself
+
+    @Property(bool, notify=addYourselfChanged)
+    def relogin(self):
+        return getattr(self, "_relogin", False)
+
+    @Property("QVariantList", notify=changed)
+    def languages(self):
+        return self._strings["names"]
+
+    @Property(int, notify=changed)
+    def lang(self):
+        return self._lang
+
+    @Property(str, notify=changed)
+    def langCode(self):
+        return self._strings["codes"][self._lang]
+
+    @Slot(int)
+    def setLang(self, n):
+        self._lang = n
+        self._langPicked = True             # saved as this user's language only when picked here
+        self.changed.emit()
+
+    @Slot(str, result=str)
+    def t(self, key):
+        row = self._strings["t"].get(key)
+        if not row:
+            return key
+        return row[self._lang] if self._lang < len(row) and row[self._lang] else row[0]
+
+    @Property(str, constant=True)
+    def build(self):
+        return ("Orbit Dev " if os.path.expanduser("~") in plasmoid_dir() else "Orbit ") + build_name()
+
+    @Property(str, constant=True)
+    def demo(self):
+        return self._demo
+
+    @Property(bool, constant=True)
+    def removing(self):
+        return self._remove
+
+    @Property(str, constant=True)
+    def desktopKind(self):
+        return desktop()
+
+    # ---- what is here
+    def look(self):
+        asus = "ASUS" in (open("/sys/class/dmi/id/sys_vendor").read().upper() if os.path.exists("/sys/class/dmi/id/sys_vendor") else "")
+        self._asus = asus or bool(self._demo)
+        gh = os.path.exists("/opt/ghelper/ghelper")
+        asusctl = shutil.which("asusctl")
+        av = run(["asusctl", "--version"], 5)[1].split("\n")[0].split()[-1] if asusctl else ""
+        on_panel = widget_on_panel() if desktop() == "plasma" and not self._demo else False
+        # the panels to choose from, the likeliest first (the main screen's, with the system tray)
+        if self._demo:
+            ps = [{"id": 1, "loc": "bottom", "screen": 0, "tray": False, "clock": False, "spacers": 0, "stretch": True},
+                  {"id": 2, "loc": "top", "screen": 0, "tray": True, "clock": True, "spacers": 2, "stretch": False},
+                  {"id": 3, "loc": "left", "screen": 1, "tray": True, "clock": True, "spacers": 1, "stretch": False}]
+        elif desktop() == "plasma":
+            try:
+                ps = json.loads(plasma_script(PANELS_JS)[1])
+            except ValueError:
+                ps = []
+        else:
+            ps = []
+        self._panels = sorted(ps, key=lambda p: -((2 if p.get("tray") else 0) + (1 if p.get("screen") == 0 else 0)))
+        self._parts = [
+            {"key": "ghelper", "name": "G-Helper", "state": "here" if gh else "l.ghelper.get", "version": ""},
+            {"key": "asusctl", "name": "asusctl", "state": "here" if asusctl else "get", "version": av if re.match(r"^[\d.]+$", av or "") else ""},
+            {"key": "orbit", "name": "Orbit", "state": "included", "version": build_name()},
+        ]
+        if self._demo:
+            self._parts[0]["state"] = self._parts[1]["state"] = "here"
+        # dual boot
+        d = self._dual
+        if self._demo:
+            d.update(windows=self._demo != "single", other="installed" if self._demo == "again" else "", mine="",
+                     name="Windows 11" if self._demo == "again" else "Windows", waiting=False,
+                     locked=os.environ.get("ORBIT_SETUP_DEMO_LOCKED") == "1")
+        else:
+            a = esp_ask()
+            w = a.get("windows") or {}
+            d["windows"] = bool(a.get("esp")) and not a.get("error")
+            d["other"] = w.get("state", "") if w.get("state") in ("started", "installed") else ""
+            d["name"] = w.get("os") or "Windows"
+            note = load(DUAL, {})
+            d["mine"] = note.get("state", "") if note.get("state") in ("started", "installed") else ""
+            d["wants"] = note.get("wants") is True
+            d["waiting"] = os.path.exists("/etc/ghelper/pending-gpu-mode")
+            # Linux makes EFI/Orbit only if Windows hasn't, and only once Windows is known to be fully shut down; with
+            # BitLocker that can't be read, so the dual boot page asks (gpu-orbit-esp.py takes the answer as "confirmed")
+            d["locked"] = d["other"] == "" and d["mine"] == "" and bitlocker()
+            log(f"look: ASUS {asus}, desktop {desktop()}, widget on a panel {on_panel}, EFI {a.get('esp') or a.get('error')}, "
+                f"Windows {d['other'] or 'nothing'}, ours {d['mine'] or 'nothing'}")
+        self.changed.emit()
+        self.dualChanged.emit()
+
+    @Property(bool, notify=changed)
+    def asus(self):
+        return self._asus
+
+    @Property("QVariantList", notify=changed)
+    def parts(self):
+        return self._parts
+
+    @Property("QVariantMap", notify=dualChanged)
+    def dual(self):
+        return self._dual
+
+    # ---- installing
+    @Slot("QVariantMap")
+    def install(self, c):
+        threading.Thread(target=self._install, args=(dict(c),), daemon=True).start()
+
+    def _install(self, c):
+        lang = self._strings["codes"][self._lang]
+        log("install:", json.dumps(c), "language", lang)
+        if self._demo:
+            for k in ("ghelper", "asusctl", "orbit"):
+                self.told.emit(k, "run"); time.sleep(1.4); self.told.emit(k, "ok")
+            return self.ended.emit("", "")
+        too = bool(c.get("linuxToo")) and self._dual["windows"]
+        try:
+            # dual boot begins: Windows sees "started" even if something below fails
+            if too:
+                save(DUAL, {"state": "started", "wants": True})
+                err = self._tell_windows(bool(c.get("confirmed")))
+                if err:
+                    return self.ended.emit("l.err.efi", err)
+            # root, once, only for what is missing
+            self.told.emit("ghelper", "ok" if self._parts[0]["state"] == "here" else "fail")
+            if self._parts[1]["state"] != "here":
+                self.told.emit("asusctl", "run")
+                rc, out = self._root_asusctl()
+                if rc != 0:
+                    self.told.emit("asusctl", "fail")
+                    return self.ended.emit("err.declined" if rc in (126, 127) else "l.err.asusctl", "")
+            self.told.emit("asusctl", "ok")
+            # Orbit for this user: the helper, the widget, the choices
+            self.told.emit("orbit", "run")
+            # into what is there: the settings card keeps its own choices in the same file
+            kept = load(CHOICES, {})
+            if getattr(self, "_langPicked", False):
+                kept["language"] = lang                 # otherwise what was there ("" = the system's) stays
+            kept.update({"apps": bool(c.get("apps")), "appUpdates": bool(c.get("apps")), "at": time.time()})
+            save(CHOICES, kept)
+            inst = os.path.join(code_dir(), "install-autostart.sh")
+            rc, out = run(["/bin/bash", inst], 60)
+            log("helper:", rc, out[-400:])
+            if not self._helper_answers():
+                self.told.emit("orbit", "fail")
+                return self.ended.emit("err.helper", "")
+            if desktop() != "plasma":
+                rc, out = panel_route(True)
+                log("tray:", rc, out[-300:])
+            if desktop() == "gnome":
+                # GNOME finds an extension installed since login only at the next login: say so on the last page
+                rc, out = run(["gnome-extensions", "enable", GNOME_EXT], 20)
+                rc2, info = run(["gnome-extensions", "info", GNOME_EXT], 20)
+                log("gnome extension:", rc, out[-200:], info[-200:])
+                self._relogin = "ACTIVE" not in info.upper()
+                self.addYourselfChanged.emit()
+            if desktop() == "plasma" and not widget_on_panel():
+                place = c.get("place") if c.get("place") in ("start", "middle", "end", "tray", "clock") else "tray"
+                rc, out = plasma_script(ADD_WIDGET_JS % (int(c.get("panel") or -1), place, PLASMOID_ID))
+                log("widget:", rc, out)
+                time.sleep(2)
+                self.addYourself = not widget_on_panel()       # Install still ends well: the last page says how to add it
+                self.addYourselfChanged.emit()
+            self.told.emit("orbit", "ok")
+            if too:
+                save(DUAL, {"state": "installed", "wants": True})
+                err = self._tell_windows(bool(c.get("confirmed")))
+                if err:
+                    return self.ended.emit("l.err.efi", err)
+                self._dual["mine"] = "installed"
+                self.dualChanged.emit()
+            elif self._dual["windows"] and os.path.exists(DUAL):
+                save(DUAL, {"state": "installed", "wants": False})
+            hide_entry(True)
+            log("install: done")
+            self.ended.emit("", "")
+        except Exception as e:                          # anything unforeseen ends as "Setup failed", with the details in the log
+            import traceback
+            log("install failed:", traceback.format_exc())
+            self.ended.emit("err.admin", "")
+
+    def _tell_windows(self, confirmed):
+        a = esp_ask(ours_for_windows(), confirmed)
+        log("EFI partition:", a.get("error") or "written", "| Windows:", (a.get("windows") or {}).get("state", "nothing"))
+        return a.get("error", "")
+
+    def _helper_answers(self):
+        import urllib.request
+        for _ in range(20):
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:47239/seen", timeout=2):
+                    return True
+            except Exception:
+                time.sleep(0.5)
+        return False
+
+    def _root_asusctl(self):
+        """The one password prompt: asusctl from the distribution's usual source."""
+        pm = "dnf" if shutil.which("dnf") else "zypper" if shutil.which("zypper") else "pacman" if shutil.which("pacman") else ""
+        if pm == "dnf":
+            script = "dnf -y copr enable lukenukem/asus-linux && dnf -y install asusctl && systemctl enable --now asusd"
+        elif pm == "zypper":
+            script = "zypper -n install asusctl && systemctl enable --now asusd"
+        elif pm == "pacman":
+            script = "pacman -S --noconfirm asusctl && systemctl enable --now asusd"
+        else:
+            return 1, "no package manager known"
+        rc, out = run(["pkexec", "/bin/sh", "-c", script], 900)
+        log("asusctl:", rc, out[-600:])
+        return rc, out
+
+    # ---- removing (this user's part; the package itself goes with the package manager)
+    @Slot(bool)
+    def remove(self, keep):
+        threading.Thread(target=self._removeNow, args=(keep,), daemon=True).start()
+
+    def _removeNow(self, keep):
+        log("remove: keep settings", keep)
+        if self._demo:
+            time.sleep(2); return self.ended.emit("", "")
+        try:
+            self._removeSteps(keep)
+        except Exception:                               # anything unforeseen ends as failed, with the details in the log
+            import traceback
+            log("remove failed:", traceback.format_exc())
+            self.ended.emit("l.err.package", "")
+
+    def _removeSteps(self, keep):
+        # The widget goes last of this user's parts: the settings card that opened this setup is in it. (The widget
+        # starts the setup as its own systemd unit, so taking the widget away can't stop it either.)
+        run(["systemctl", "--user", "disable", "--now", "gpu-orbit-helper.service"], 30)
+        unit = os.path.expanduser("~/.config/systemd/user/gpu-orbit-helper.service")
+        if os.path.exists(unit):
+            os.remove(unit)
+            run(["systemctl", "--user", "daemon-reload"], 30)
+        if os.path.exists(DUAL):                         # Windows hears that Orbit left: ours is emptied
+            note = load(DUAL, {})
+            if note.get("state"):
+                esp_ask({"wants": False})
+            os.remove(DUAL)
+        if not keep:
+            shutil.rmtree(DATA, ignore_errors=True)
+        hide_entry(False)
+        panel_route(False)
+        if desktop() == "gnome":
+            run(["gnome-extensions", "disable", GNOME_EXT], 20)
+        if desktop() == "plasma":
+            rc, out = plasma_script(f"panels().forEach(function(p){{p.widgets().forEach(function(w){{ if (w.type=='{PLASMOID_ID}') w.remove(); }})}})")
+            log("widget: removed", rc, out)
+        log("remove: this user's part done")
+        # then the package, if Orbit came as one: the same password prompt as any other package change
+        rc, out = remove_package()
+        if rc not in (0, None):
+            return self.ended.emit("err.declined" if rc in (126, 127) else "l.err.package", "")
+        self.ended.emit("", "")
+
+    @Slot()
+    def openLog(self):
+        subprocess.Popen(["xdg-open", LOG])
+
+
+def main():
+    args = sys.argv[1:]
+    demo = ""
+    if "--demo" in args:
+        i = args.index("--demo")
+        demo = args[i + 1] if i + 1 < len(args) and not args[i + 1].startswith("-") else "on"
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("Orbit Setup")
+    app.setDesktopFileName("org.oliver.gpuorbit.setup")
+    for f in ("GoogleSansFlex.ttf", "MaterialSymbolsRounded.ttf"):
+        for d in (os.path.join(SHARE, "fonts"), os.path.join(HERE, "..", "..", "fonts"), os.path.expanduser("~/.local/share/fonts")):
+            if os.path.exists(os.path.join(d, f)):
+                QFontDatabase.addApplicationFont(os.path.join(d, f))
+                break
+    s = Setup(demo, "--remove" in args)
+    eng = QQmlApplicationEngine()
+    eng.rootContext().setContextProperty("setup", s)
+    eng.rootContext().setContextProperty("autoPlay", demo == "auto" or "--auto" in args)
+    # --page dual: opens on that page (the widget's settings card, to set up dual boot later); GPU_ORBIT_PAGE does the same for tests
+    page = args[args.index("--page") + 1] if "--page" in args and args.index("--page") + 1 < len(args) else os.environ.get("GPU_ORBIT_PAGE", "")
+    eng.rootContext().setContextProperty("startPage", page)
+    # --only dual: that page and its Install alone (the settings card's "Set up"), with this user's saved choices
+    eng.rootContext().setContextProperty("onlyPage", args[args.index("--only") + 1] if "--only" in args and args.index("--only") + 1 < len(args) else "")
+    eng.warnings.connect(lambda ws: [log("qml:", w.toString()) for w in ws])      # in the setup log, for a report
+    eng.load(QUrl.fromLocalFile(os.path.join(HERE, "qml", "Main.qml")))
+    if not eng.rootObjects():
+        sys.exit(1)
+    # test hook: GPU_ORBIT_SHOT="file.png:ms[,file2.png:ms2...]" saves pictures of the window, then quits
+    shots = os.environ.get("GPU_ORBIT_SHOT", "")
+    if shots:
+        from PySide6.QtCore import QTimer
+        from PySide6.QtQuick import QQuickWindow
+        win = eng.rootObjects()[0]
+        qw = win if isinstance(win, QQuickWindow) else None
+
+        def shot(f):
+            (qw or win).grabWindow().save(f) if qw else None
+        last = 0
+        for part in shots.split(","):
+            f, ms = part.rsplit(":", 1)
+            last = max(last, int(ms))
+            QTimer.singleShot(int(ms), lambda f=f: shot(f))
+        QTimer.singleShot(last + 300, app.quit)
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=G-Helper Slash kick
+Comment=Open G-Helper once after login so it applies Slash lighting
+Exec=sh -c "exec ~/.local/bin/ghelper-slash-kick"
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

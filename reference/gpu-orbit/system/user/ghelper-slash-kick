@@ -1,0 +1,22 @@
+#!/bin/bash
+# G-Helper Linux v1.0.103 only applies Slash lighting when its main window is
+# first created (Slash panel lives in the main window, PR #357). After login,
+# ask the running instance to show its window, wait for the Slash init, then
+# close the window back to the tray.
+log() { journalctl --user -b -t ghelper -o cat --no-pager 2>/dev/null; }
+for i in $(seq 60); do
+    log | grep -q "Power state monitoring started" && break
+    sleep 2
+done
+sleep 3
+# IPC 'show' straight to the running instance. (Not a second launch: if G-Helper weren't up yet,
+# that would become the primary instance on the normal bus and bring the tray icon back.)
+python3 -c 'import socket,os; s=socket.socket(socket.AF_UNIX); s.connect(os.environ["XDG_RUNTIME_DIR"]+"/ghelper.sock"); s.sendall(b"show\n")' 2>/dev/null || exit 0
+for i in $(seq 20); do                       # wait up to 10s for Slash init
+    log | grep -q "^\[.*\] Slash: " && break
+    sleep 0.5
+done
+for i in $(seq 10); do                       # close window (hides to tray)
+    wmctrl -l | grep -q "G-Helper - " && { wmctrl -c "G-Helper - "; break; }
+    sleep 0.5
+done

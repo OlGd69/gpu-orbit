@@ -1,0 +1,19 @@
+{
+    "KPlugin": {
+        "Id": "org.oliver.gpuorbit",
+        "Name": "GPU Orbit",
+        "Description": "GPU mode and power profile indicator for ASUS hybrid laptops (supergfxctl + platform_profile)",
+        "Icon": "video-display",
+        "Authors": [
+            {
+                "Name": "Oliver"
+            }
+        ],
+        "Category": "System Information",
+        "License": "GPL-3.0-only",
+        "Version": "1.86"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-GPU-Orbit-Build": "25"
+}

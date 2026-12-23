@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit Setup
+Comment=Turn on GPU Orbit for this user
+Exec=orbit-setup
+Icon=org.oliver.gpuorbit
+Categories=Settings;HardwareSettings;
+Keywords=ASUS;GPU;battery;G-Helper;
+StartupNotify=true
