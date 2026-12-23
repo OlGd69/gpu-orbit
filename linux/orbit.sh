@@ -155,6 +155,9 @@ release)
     PUB=$(echo "$URL" | sed -E 's#^(git@github.com:|https://github.com/)##')
     ASKS=$(sed -n 's/^REPO = "\(.*\)"/\1/p' "$ROOT/reference/gpu-orbit/contents/code/releases.py")
     [ "$PUB" = "$ASKS" ] || { echo "Orbit looks for new versions in $ASKS (releases.py), not in $PUB."; exit 1; }
+    # the packages regenerate the translations: they have to come out as committed, or what ships isn't what is public
+    "$0" strings >/dev/null
+    [ -z "$(git -C "$ROOT" status --porcelain)" ] || { git -C "$ROOT" status --short; echo "Making the translations changed these: commit them, then linux/orbit.sh public."; exit 1; }
     tree=$(public_tree)
     git -C "$ROOT" fetch -q public
     [ "$(git -C "$ROOT" rev-parse 'public/main^{tree}')" = "$tree" ] || { echo "The public repo doesn't have this source: linux/orbit.sh public, then push it."; exit 1; }
