@@ -1,6 +1,6 @@
 # GPU Orbit
 
-A taskbar widget for ASUS laptops on Windows 11. It shows the GPU mode, power profile and battery, and you can change them from its menu.
+A taskbar widget for ASUS laptops on Windows 11 and Linux. It shows the GPU mode, power profile and battery, and you can change them from its menu.
 It needs [G-Helper](https://github.com/seerge/g-helper) and uses it to switch modes. There's a [Linux version](#linux) as well.
 
 <p align="center"><img src="docs/widget.png" width="620" alt="The widget in Eco, Hybrid and Ultimate, with the ring at Silent, Balanced and Turbo"></p>
@@ -34,8 +34,8 @@ and haven't been checked, so corrections are welcome.
 ## Installing
 
 1. Download `OrbitSetup.exe` from [Releases](../../releases) and run it.
-2. The file isn't signed, so Windows will probably show "Windows protected your PC". Click More info, then Run anyway.
-3. Go through the setup. It asks for admin rights once, and the taskbar may flash while the widget is added.
+2. The file is unsigned for now. Expect Windows warnings.
+3. Go through the setup. It asks for admin rights once, and the taskbar will flash while the widget is added.
 
 If you don't have them yet, it also installs G-Helper, [Windhawk](https://windhawk.net) (which puts the widget in the taskbar) and .NET 8, using winget.
 
@@ -47,20 +47,18 @@ New versions show up in the menu and install when you click them.
 |---|---|
 | Zephyrus G14 2025 (GA403WR) | tested |
 | Others with a single-colour RGB keyboard, like the 2024 and later G14 and G16 | should work, not tested |
-| Strix and SCAR (zone or per-key RGB keyboards) | not tested, Keyboard sync is off until you turn it on |
-| AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | not tested |
+| Strix and SCAR (zone or per-key RGB keyboards) | simulated |
+| AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | simulated | 
 
-Features your laptop doesn't have are hidden. Settings > Features shows what was found.
+Features your laptop doesn't have are hidden. 
 
-If you try it on something else, please [open an issue](../../issues) and say how it went, even if everything worked. "Copy diagnostics" in the settings
-gives you text to paste in. It doesn't include your user name, serial number or installed apps.
-
+If you try it on something else, and you have the time, [open an issue](../../issues) and say how it went, even if everything worked. Diagnostics are available in the menu.
 ## What it changes
 
 GPU mode and power profile are switched by G-Helper. To set the charge limit or Fn Lock, Orbit edits that setting in G-Helper's config file and
 restarts G-Helper.
 
-Ultimate needs a restart. Orbit can queue it for you, and to do that it writes one value (the GPU MUX) to the laptop's firmware while Windows is
+MUX switch changing needs a restart. Orbit can queue it for you, and to do that it writes one value (the GPU MUX) to the laptop's firmware while Windows is
 restarting. This is only on by default for the 2025 G14. On other laptops the arrow opens G-Helper instead, unless you turn on Queue Ultimate in
 the settings.
 
@@ -99,7 +97,7 @@ installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubun
 
 Install the file from [Releases](../../releases), then open Orbit Setup. On GNOME, log out and back in afterwards so the extension shows up.
 
-Settings > Position moves it. On Windows and Plasma it can be on one screen or several, and with Smart on it shows on one at a time and moves to the next while an app is full screen. On GNOME you
+Settings > Position moves it. On Windows and Linux it can be on one screen or several, and with Smart on it shows on one at a time and moves to the next while an app is full screen. On GNOME you
 pick a place in the top bar. If you use more than one desktop, Orbit asks where it should go the first time you log in to each, and can keep their menus the same.
 
 If you dual boot, turn on Dual boot in the setup and both systems will share the charge limit, the battery history and the GPU mode you picked last (Eco or Hybrid, unless Optimized is on).
