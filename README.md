@@ -78,15 +78,13 @@ Orbit comes with no warranty. Most of what it does is easy to undo:
 | Ultimate (MUX) | Pick Hybrid, or Standard in G-Helper, and restart |
 | The widget in the Windows taskbar | See [Problems](#problems) |
 
-Ultimate is the one to be careful with. It's a firmware setting, so it stays after a restart and applies to every system on the laptop. Save your work first.
+Ultimate is the same switch G-Helper uses. If you dual boot, it applies to both systems.
 
 If Linux doesn't reach the desktop in Ultimate, press Ctrl+Alt+F3, log in, run this and restart:
 
 ```
 echo 1 | sudo tee /sys/class/firmware-attributes/asus-armoury/attributes/gpu_mux_mode/current_value
 ```
-
-If you dual boot, you can also switch back from the other system.
 
 ## Problems
 
@@ -117,7 +115,7 @@ installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubun
 | Arch, CachyOS, EndeavourOS | `.pkg.tar.zst` | Arch, only in a container |
 | Bazzite, Kinoite, openSUSE | `.rpm` | no |
 
-Install the file from [Releases](../../releases), then open Orbit Setup. On GNOME, log out and back in afterwards so the extension shows up.
+Install [G-Helper for Linux](https://github.com/utajum/g-helper-linux) first, then the file from [Releases](../../releases), and open Orbit Setup. On GNOME, log out and back in afterwards so the extension shows up.
 
 Settings > Position moves it. On Windows and Linux it can be on one screen or several, and with Smart on it shows on one at a time and moves to the next while an app is full screen. On GNOME you
 pick a place in the top bar. If you use more than one desktop, Orbit asks where it should go the first time you log in to each, and can keep their menus the same.
