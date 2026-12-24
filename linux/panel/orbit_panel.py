@@ -29,7 +29,7 @@ os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 from PySide6.QtCore import (Q_ARG, Q_RETURN_ARG, QMetaObject, QObject, Property, Signal, Slot, QUrl, QProcess, QTimer, QRectF, QPointF, Qt, QPoint,
                             ClassInfo)
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QBrush, QGuiApplication, QFontDatabase, QCursor
-from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlPropertyMap, QmlElement, QmlAttached, QQmlContext
+from PySide6.QtQml import QJSValue, QQmlApplicationEngine, QQmlComponent, QQmlPropertyMap, QmlElement, QmlAttached, QQmlContext
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtDBus import QDBusConnection
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
@@ -94,7 +94,8 @@ def make_config(defaults):
         m.insert(k, saved.get(k, v))
 
     def save(*_):
-        data = {k: m.value(k) for k in m.keys()}
+        # a list set from QML arrives as a QJSValue
+        data = {k: v.toVariant() if isinstance(v, QJSValue) else v for k, v in ((k, m.value(k)) for k in m.keys())}
         os.makedirs(os.path.dirname(CONF), exist_ok=True)
         with open(CONF + ".tmp", "w") as f:
             json.dump(data, f, indent=1)
@@ -176,6 +177,14 @@ class PlasmoidAttached(QObject):
         self._bg = v
 
     backgroundHints = Property(int, _get_bg, _set_bg, notify=changed)
+
+    def _get_status(self):
+        return getattr(self, "_status", 2)
+
+    def _set_status(self, v):          # the panel's to act on; here there is one copy, always on show
+        self._status = v
+
+    status = Property(int, _get_status, _set_status, notify=changed)
 
     @Slot(str, result=QObject)
     def internalAction(self, name):
@@ -417,15 +426,17 @@ class Host(QObject):
         for sig in ("modeChanged", "profileChanged", "dgpuAwakeChanged", "pendingChanged", "hubOkChanged", "langChanged"):
             getattr(self.root, sig).connect(self.publish)
         self.bus = Bus(self)
+        self.root.topBarPlaceChanged.connect(self.publish)      # moved in the settings card
 
     def state(self):
-        """What the GNOME extension draws: the running mode (and its name, in the widget's language), the profile,
+        """What the GNOME extension draws, and where in the top bar: the running mode (and its name, in the widget's language), the profile,
         whether the dGPU is awake, a mode queued for the reboot, and whether the helper answers."""
         r = self.root
         mode = str(r.property("mode"))
         return json.dumps({"mode": mode, "name": call_ret(r, "tr", call_ret(r, "modeName", mode)) or mode.capitalize(),
                            "profile": r.property("profile"), "awake": bool(r.property("dgpuAwake")),
-                           "pending": str(r.property("pending") or ""), "ok": bool(r.property("hubOk"))})
+                           "pending": str(r.property("pending") or ""), "ok": bool(r.property("hubOk")),
+                           "place": str(r.property("topBarPlace") or "tray")})
 
     def publish(self, *_):
         self.bus.State.emit(self.state())
@@ -471,6 +482,10 @@ class Host(QObject):
     def anchor_at(self, x, y, w, h, location):
         """Put the hidden widget window where the icon is, so the menu opens there (Plasma's Dialog placing)."""
         SHARED.location = location
+        # a window that never shows keeps the screen it began with: the menu would open on that one
+        s = QGuiApplication.screenAt(QPoint(int(x + w / 2), int(y + h / 2)))
+        if s is not None and self.win.screen() is not s:
+            self.win.setScreen(s)
         ww, wh = int(self.item.width()), 38
         if location == 3:            # top: the widget's foot at the icon's foot
             self.win.setPosition(int(x + w / 2 - ww / 2), int(y + h - wh))
@@ -573,6 +588,13 @@ class Bus(QObject):
     @Slot(int, int, int, int)
     def Toggle(self, x, y, w, h):
         self.host.menu_at(x, y, w, h)
+
+    @Slot(str)
+    def SetPlace(self, place):
+        """Orbit Setup's choice of the button's place in GNOME's top bar."""
+        if place in ("start", "clock", "tray", "end"):
+            SHARED._config.insert("topBarPlace", place)
+            SHARED._config._save()
 
     @Slot()
     def Claim(self):

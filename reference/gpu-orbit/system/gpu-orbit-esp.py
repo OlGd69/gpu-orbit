@@ -153,6 +153,9 @@ def clean(j):
     lim, rev = num(j.get("limit")), num(j.get("rev"))
     if lim is not None and 40 <= lim <= 100 and rev is not None and 0 <= rev < 1e9:
         o["limit"], o["rev"] = int(lim), int(rev)
+    gpu, gpu_rev = j.get("gpu"), num(j.get("gpuRev"))
+    if gpu in ("eco", "hybrid") and gpu_rev is not None and 1 <= gpu_rev < 1e9:
+        o["gpu"], o["gpuRev"] = gpu, int(gpu_rev)
     days, design = {}, 0
     h = j.get("history")
     if isinstance(h, dict):
@@ -273,7 +276,7 @@ def allowed(uid):
 def serve():
     s = socket.socket(fileno=os.dup(0))
     pid, uid, gid = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-    out = {"error": "", "windows": None, "linux": None, "esp": ""}
+    out = {"error": "", "windows": None, "linux": None, "esp": "", "knows": "gpu"}     # knows: what clean() passes beyond the first version
 
     def answer():
         s.sendall((compact(out) + "\n").encode())
@@ -364,6 +367,12 @@ def test():
     print("third write:", newest(read_file(f))[1], "size", os.path.getsize(f))
     bad = {"os": "Fedora; rm -rf /", "limit": 101, "rev": -1, "history": {"x": 5, "2026-12-20": 61800}, "evil": 1}
     print("clean drops:", compact(clean(bad)))
+    ok = clean({"gpu": "eco", "gpuRev": 3})
+    assert (ok["gpu"], ok["gpuRev"]) == ("eco", 3)
+    for no in ({"gpu": "eco"}, {"gpuRev": 3}, {"gpu": "ultimate", "gpuRev": 3}, {"gpu": "eco", "gpuRev": 0}, {"gpu": "eco", "gpuRev": 1e9},
+               {"gpu": ["eco"], "gpuRev": 3}, {"gpu": "eco", "gpuRev": True}):
+        assert "gpu" not in clean(no) and "gpuRev" not in clean(no), no
+    print("gpu: both or neither, and only eco or hybrid")
     for who in ("linux", "windows"):
         os.remove(os.path.join(d, who + ".json"))
     os.rmdir(d)

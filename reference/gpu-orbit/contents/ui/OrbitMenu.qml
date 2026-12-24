@@ -1894,6 +1894,7 @@ PlasmaCore.Dialog {
                     id: settingsCard
                     menu: dlg
                     orbit: dlg.orbit
+                    on: dlg.setOn
                     y: dlg.sideTop
                     width: dlg.cardW; height: Math.max(dlg.cardH, settingsCard.fullH)
                     x: dlg.sideRight ? dlg.padGap - 60 * (1 - dlg.setE) : 60 * (1 - dlg.setE)

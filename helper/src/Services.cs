@@ -58,7 +58,7 @@ static class Services
             ["canQueue"] = e.HasMux && Laptop.MuxWritable, ["queue"] = e.CanQueue,
             ["keyboard"] = Laptop.Keyboard, ["gpu"] = Laptop.HasDgpu ? ShortGpu(DGpu.Name) : "",
             ["charger"] = Laptop.Has("charger", false), ["meter"] = Laptop.Has("meter", false),
-            ["limits"] = ChargeLimit.Refused ? "0" : string.Join(",", Laptop.Limits()), ["lang"] = s.Language, ["linux"] = DualBoot.Wanted, ["dual"] = DualBoot.Row,
+            ["limits"] = ChargeLimit.Refused ? "0" : string.Join(",", Laptop.Limits()), ["lang"] = s.Language, ["linux"] = DualBoot.Wanted, ["dual"] = DualBoot.Row, ["linuxEco"] = GpuSync.EcoWaits(Share.Known),
             ["orbitUpdates"] = s.OrbitUpdates == true, ["appUpdates"] = s.AppUpdates == true,
             ["queueUltimate"] = s.QueueUltimate == true,
             ["helper"] = Version, ["ghelper"] = GHelper.Version, ["windows"] = Windows,

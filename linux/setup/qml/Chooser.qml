@@ -24,6 +24,14 @@ Rectangle {
     }
     // another list (another panel's places, another language): slide to it if what it shows changes
     onNamesChanged: if (!swap.running && shown !== (names[index] || "")) { if (shown === "") shown = names[index] || ""; else swap.restart() }
+    // sideways over it (Main.sideways), as the tour's pills
+    readonly property bool pointed: hh.hovered
+    HoverHandler { id: hh }
+    function sideStep(by) {
+        if (names.length < 2) return ""
+        if (index + by < 0 || index + by >= names.length) return "end"
+        step(by); return "stepped"
+    }
     function step(by) {
         const n = Math.max(0, Math.min(names.length - 1, index + by))
         if (n !== index) picked(n)

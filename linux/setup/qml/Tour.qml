@@ -523,6 +523,14 @@ Item {
         property alias next: a1
         signal step(int d)
         width: 320; height: 64; radius: 32
+        // sideways over the pill (Main.sideways): "stepped", "busy" while it changes, "end" at its last choice
+        readonly property bool pointed: hh.hovered
+        HoverHandler { id: hh }
+        function sideStep(d) {
+            if (!canPrev && !canNext) return "busy"
+            if (d < 0 ? !canPrev : !canNext) return "end"
+            step(d); return "stepped"
+        }
         Behavior on color { ColorAnimation { duration: 350; easing.type: Easing.InOutCubic } }
         property string curT: ""
         property string curS: ""

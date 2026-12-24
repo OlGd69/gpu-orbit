@@ -27,7 +27,8 @@ GH = os.path.expanduser("~/.config/ghelper/config.json")
 A = "/sys/class/firmware-attributes/asus-armoury/attributes"
 NB = "/sys/devices/platform/asus-nb-wmi"
 LANGS = ("en", "de", "fr", "es", "pt", "zh-Hans", "zh-Hant", "ja", "tr")
-PREFS = {"language": "", "appUpdates": True, "orbitUpdates": True}
+PREFS = {"language": "", "appUpdates": True, "orbitUpdates": True, "syncDesktops": False, "panels": "", "screen": ""}
+PANELS = ("", "manual", "smart", "smart-top", "smart-bottom", "smart-left", "smart-right", "top", "bottom", "left", "right", "all")      # panels.py; "" and manual: wherever they were put
 
 
 def rd(path, default=""):
@@ -221,6 +222,14 @@ def set_pref(key, value):
         if value not in LANGS and value != "":
             return False
         v = value
+    elif key == "screen":            # Smart's primary screen by its connector ("HDMI-A-1"); "" is Plasma's own
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{0,40}", value):
+            return False
+        v = value
+    elif key == "panels":
+        if value not in PANELS:
+            return False
+        v = value
     else:
         v = value in ("1", "true", "on")
     c = load(CHOICES, {})
@@ -276,6 +285,8 @@ def record(battery=None, menu=None):
         "prefs": prefs(),
         "signIn": sign_in(),
     })
+    import desks
+    d.update(desks.record())
     return d
 
 

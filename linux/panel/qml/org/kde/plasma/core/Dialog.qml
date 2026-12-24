@@ -19,6 +19,8 @@ Window {
     transientParent: null
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint
+    // Plasma's Dialog is borderless whatever flags its user sets; a user's own flags replace the line above, so put them back
+    Component.onCompleted: flags = flags | Qt.Tool | Qt.FramelessWindowHint
     width: mainItem ? Math.max(1, mainItem.width) : 1
     height: mainItem ? Math.max(1, mainItem.height) : 1
     onMainItemChanged: if (mainItem) mainItem.parent = w.contentItem

@@ -18,7 +18,8 @@ all the widget's polling once, however many copies of the widget are on screen:
 The widget reads these over HTTP on 127.0.0.1:PORT (QML's XMLHttpRequest; no process per reading):
   GET /poll?since=N   waits (up to 25 s) until the readings change after N, then
                       {"seq", "state", "battery", "menu", "check", "shared", "widget", "device"}
-  GET /set?language=de | appUpdates=1 | orbitUpdates=0
+  GET /set?language=de | appUpdates=1 | orbitUpdates=0 | syncDesktops=1[&from=plasma] | panels=smart
+  GET /look?v={...}  the widget's own settings on this desktop (desks.py)
   GET /test?what=menu|settings|edit|orrery  dev channel: toggles the menu, its settings card, edit mode; plays the orrery (where they open, without a click)
   GET /dual?wants=0|1    sharing with Windows off or on, once dual boot is set up here (the settings card's switch)
                       a choice from the settings card (kept in setup.json, which the setup writes too)
@@ -208,7 +209,8 @@ class Hub:
         self.cv = threading.Condition()
         self.seq = 0
         self.data = {"state": "", "battery": None, "menu": None, "check": None, "shared": None, "widget": None,
-                     "device": None}
+                     "device": None, "copies": None}
+        self.copies = {}                 # id -> [screen, polls waiting now, when the last one ended, edge, screen's name]
         self.last_poll = 0.0             # when a widget last asked for readings (the widget update's check)
         self.want = set()
 
@@ -218,6 +220,23 @@ class Hub:
                 self.data[key] = value
                 self.seq += 1
                 self.cv.notify_all()
+
+    def copy(self, cid, screen, by, edge="", name=""):
+        """A copy of the widget starts (+1) or ends (-1) a poll, or is gone (0). One of them leads: it alone drives the
+        keyboard and writes what G-Helper skipped. That is the one on the lowest screen, then the lowest id (the oldest).
+        all: [id, screen, edge, screen's name] of each, for which of them to show (main.qml)."""
+        with self.cv:
+            now = time.monotonic()
+            if by == 0:
+                self.copies.pop(cid, None)
+            elif by > 0 or cid in self.copies:           # (the last answer to one that is gone doesn't bring it back)
+                c = self.copies.setdefault(cid, [screen, 0, now, edge, name])
+                c[:] = [screen, max(0, c[1] + by), now, edge, name]
+            self.copies = {k: v for k, v in self.copies.items() if v[1] or now - v[2] < 5}
+            order = sorted(self.copies, key=lambda k: (self.copies[k][0] < 0, self.copies[k][0], k))
+            v = {"lead": order[0] if order else "", "n": len(order),
+                 "all": [[k, self.copies[k][0], self.copies[k][3], self.copies[k][4]] for k in order]}
+        self.put("copies", v)
 
     def snapshot(self, since, wait):
         with self.cv:
@@ -258,6 +277,11 @@ def poller():
             try:
                 if k == "state":
                     v = state_line()
+                    if not sim.name():
+                        try:
+                            share.gpu_tick(v, v.split("|")[17] == "1")
+                        except Exception as e:
+                            log("sharing the GPU mode failed:", repr(e))
                     # a running update check's progress (updates.py writes it; gone when it's done)
                     try:
                         with open(os.path.join(RUN, "updates-check-progress.json")) as f:
@@ -331,11 +355,39 @@ class Handler(BaseHTTPRequestHandler):
                 since = int(q.get("since", ["-1"])[0])
             except ValueError:
                 since = -1
-            self.reply(HUB.snapshot(since, 25))
+            cid = q.get("id", [""])[0][:40]
+            try:
+                screen = max(-1, int(q.get("screen", ["0"])[0]))    # -1: its screen is unplugged
+            except ValueError:
+                screen = 0
+            edge, on = q.get("edge", [""])[0][:10], q.get("on", [""])[0][:40]
+            if cid:
+                HUB.copy(cid, screen, 1, edge, on)
+            try:
+                out = HUB.snapshot(since, 25)
+            finally:
+                if cid:
+                    HUB.copy(cid, screen, -1, edge, on)
+            self.reply(out)
         elif u.path == "/set":
             import laptop
-            ok = all(laptop.set_pref(k, v[0]) for k, v in q.items()) and bool(q)
+            import desks
+            # sharing the look between desktops also says whose look it is (from=plasma: that one's, else this one's)
+            src = q.pop("from", [""])[0]
+            ok = all(desks.sync(v[0] in ("1", "true", "on"), src) if k == "syncDesktops" else laptop.set_pref(k, v[0])
+                     for k, v in q.items()) and bool(q)
             HUB.ask("menu")                      # the device record carries the choices: read it again now
+            self.reply({"ok": ok})
+        elif u.path == "/gone":                  # panels.py took this copy out
+            HUB.copy(q.get("id", [""])[0][:40], 0, 0)
+            self.reply({"ok": True})
+        elif u.path == "/look":                  # the widget's own settings on this desktop (desks.py)
+            import desks
+            try:
+                ok = desks.report(json.loads(q.get("v", [""])[0]))
+            except ValueError:
+                ok = False
+            HUB.ask("menu")
             self.reply({"ok": ok})
         elif u.path == "/dual":
             ok = SHARE[0] is not None and SHARE[0].set_wants(q.get("wants", ["1"])[0] in ("1", "true", "on"))
@@ -438,6 +490,29 @@ def fn_listener():
             time.sleep(5)
 
 
+def first_login():
+    """Orbit Setup's page for a desktop it hasn't been on (where it goes, the same menu or not): once, after login."""
+    import desks, laptop, sim
+    time.sleep(8)                            # the panel first
+    try:
+        if sim.name() or not desks.new_here():
+            return
+        import shutil
+        exe = shutil.which("orbit-setup")
+        dev = os.path.expanduser("~/dev/ASUSOrbit/linux/setup/orbit_setup.py")
+        if os.path.exists(dev) and (not exe or laptop.channel() == "dev"):
+            exe = None                       # a dev copy opens the repository's
+        elif not exe:
+            return
+        env = [f"--setenv={v}" for v in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE")
+               if os.environ.get(v)]
+        cmd = ["systemd-run", "--user", "--collect", "--quiet"] + env + ([exe] if exe else ["/usr/bin/python3", "-I", dev]) + ["--only", "here"]
+        rc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        log(f"first login to {desks.now()}: its page", "opened" if rc.returncode == 0 else rc.stderr.strip())
+    except Exception as e:
+        log("first login page:", repr(e))
+
+
 def main():
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer.allow_reuse_address = True
@@ -445,6 +520,7 @@ def main():
     threading.Thread(target=poller, daemon=True, name="poller").start()
     threading.Thread(target=fn_listener, daemon=True, name="fnesc").start()
     threading.Thread(target=release_checker, daemon=True, name="releases").start()
+    threading.Thread(target=first_login, daemon=True, name="desktop").start()
     log(f"serving on 127.0.0.1:{PORT}")
     srv.serve_forever()
 

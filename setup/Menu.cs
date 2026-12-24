@@ -197,11 +197,13 @@ class BigPill : Canvas
     public const double Wide = 320, High = 64;
     readonly SolidColorBrush back; readonly Rectangle stripes; readonly GradientStop[] stop = new GradientStop[6]; readonly TranslateTransform shift = new TranslateTransform();
     readonly TextBlock title = Ui.Text(20, 600, C.Ink, TextAlignment.Center), sub = Ui.Text(12, 500, C.Rgb(0x1b1b1f, 0.72), TextAlignment.Center);
+    readonly Action<int> go;
     readonly Canvas mid = new Canvas { Width = 208, Height = High, IsHitTestVisible = false }; readonly TranslateTransform x = new TranslateTransform();
     public readonly Canvas[] Arrows = new Canvas[2]; readonly SolidColorBrush[] arrow = new SolidColorBrush[2]; readonly bool[] can = { true, true };
     string wantT = "", wantS = "", curT = "", curS = ""; double at; int dir = 1; bool sliding, striped, pulsing;
     public BigPill(Action<int> step)
     {
+        go = step;
         Width = Wide; Height = High;
         Children.Add(M.Box(Wide, High, 32, back = new SolidColorBrush(C.Mode[0])));
         var b = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(14, 14), SpreadMethod = GradientSpreadMethod.Repeat, Transform = shift };
@@ -220,6 +222,12 @@ class BigPill : Canvas
             a.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (can[n]) step(n == 0 ? -1 : 1); };
             Children.Add(Ui.At(a, i == 0 ? 12 : Wide - 52, 12));
         }
+    }
+    /// <summary>A swipe or an arrow key with the pointer on it. False: it is at its end that way.</summary>
+    public bool Sideways(int d)
+    {
+        if (can[d < 0 ? 0 : 1]) { go(d); return true; }
+        return !can[0] && !can[1];                                           // on its way to the next one: not a page turn either
     }
     public void Over(int i, bool on) => M.Paint(arrow[i], Color.FromArgb((byte)(on && can[i] ? 0x38 : 0x1f), 0, 0, 0), 140);
     public void Ends(bool prev, bool next) { can[0] = prev; can[1] = next; for (int i = 0; i < 2; i++) { Arrows[i].Opacity = can[i] ? 1 : 0.25; if (!can[i]) Over(i, false); } }

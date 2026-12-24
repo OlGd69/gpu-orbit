@@ -140,6 +140,9 @@ sealed class Store
     public int OnceRestore { get; set; }
     /// <summary>The last change to the charge limit shared with Fedora that is in force here (see LimitSync).</summary>
     public int LimitSeen { get; set; }
+    /// <summary>The GPU mode picked last on either system ("eco", "hybrid", or "" none), and the number of that change (see GpuSync).</summary>
+    public string GpuPick { get; set; } = "";
+    public int GpuRev { get; set; }
     /// <summary>Watts of the laptop without its processor and dGPU, learned on battery (see LaptopDraw).</summary>
     public double RestWatts { get; set; }
 

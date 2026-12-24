@@ -28,6 +28,9 @@
     <entry name="addedFonts" type="StringList">
       <default></default>
     </entry>
+    <entry name="topBarPlace" type="String">
+      <default>tray</default>
+    </entry>
     <entry name="fontWeight" type="Int">
       <default>500</default>
     </entry>

@@ -1,7 +1,8 @@
 # GPU Orbit for Linux. Built by `linux/orbit.sh rpm` from the repo; version and build come from the widget's metadata.json.
 # Everything is put in place here but stays off until "Install" in Orbit Setup turns on what was chosen, for that user.
 # The one root part that is on from the start, gpu-orbit-esp.socket, only answers members of wheel/sudo/admin and writes nothing
-# until the setup asks (dual boot over the EFI partition; system/gpu-orbit-esp.py).
+# until the setup asks (dual boot over the EFI partition; system/gpu-orbit-esp.py). gpu-orbit-boot-display.service runs at boot too, and
+# only acts when Ultimate meets a leftover Eco block (no display driver, a broken picture).
 Name:           gpu-orbit
 Version:        %{orbit_version}
 Release:        %{orbit_build}%{?dist}
@@ -66,6 +67,11 @@ install -D -m 0755 system/gpu-orbit-eco-logout.sh %{buildroot}%{_libexecdir}/gpu
 sed 's|/usr/local/lib/gpu-orbit/gpu-orbit-eco-logout.sh|%{_libexecdir}/gpu-orbit/gpu-orbit-eco-logout.sh|' system/gpu-orbit-eco-logout@.service > %{buildroot}%{_unitdir}/gpu-orbit-eco-logout@.service
 chmod 0644 %{buildroot}%{_unitdir}/gpu-orbit-eco-logout@.service
 install -m 0644 system/gpu-orbit-pci-rescan.service %{buildroot}%{_unitdir}/gpu-orbit-pci-rescan.service
+install -D -m 0755 system/gpu-orbit-boot-display.sh %{buildroot}%{_libexecdir}/gpu-orbit/gpu-orbit-boot-display.sh
+sed 's|/usr/local/lib/gpu-orbit/gpu-orbit-boot-display.sh|%{_libexecdir}/gpu-orbit/gpu-orbit-boot-display.sh|' system/gpu-orbit-boot-display.service > %{buildroot}%{_unitdir}/gpu-orbit-boot-display.service
+chmod 0644 %{buildroot}%{_unitdir}/gpu-orbit-boot-display.service
+install -d %{buildroot}%{_unitdir}/graphical.target.wants
+ln -s ../gpu-orbit-boot-display.service %{buildroot}%{_unitdir}/graphical.target.wants/gpu-orbit-boot-display.service
 install -d %{buildroot}%{_datadir}/polkit-1/rules.d
 install -m 0644 system/50-gpu-orbit-eco-logout.rules system/50-gpu-orbit-rescan.rules %{buildroot}%{_datadir}/polkit-1/rules.d/
 
@@ -98,5 +104,7 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %{_unitdir}/gpu-orbit-esp@.service
 %{_unitdir}/gpu-orbit-eco-logout@.service
 %{_unitdir}/gpu-orbit-pci-rescan.service
+%{_unitdir}/gpu-orbit-boot-display.service
+%{_unitdir}/graphical.target.wants/gpu-orbit-boot-display.service
 %{_datadir}/polkit-1/rules.d/50-gpu-orbit-eco-logout.rules
 %{_datadir}/polkit-1/rules.d/50-gpu-orbit-rescan.rules

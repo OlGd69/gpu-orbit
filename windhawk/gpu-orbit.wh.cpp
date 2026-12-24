@@ -321,6 +321,7 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Checks winget and Windows every hour", L"Prüft winget und Windows stündlich", L"Vérifie winget et Windows chaque heure", L"Revisa winget y Windows cada hora", L"Verifica winget e Windows a cada hora", L"每小时检查 winget 和 Windows", L"每小時檢查 winget 和 Windows", L"winget と Windows を毎時確認", L"winget ve Windows’u saat başı denetler"},
     {L"Dual boot", L"Dual-Boot", L"Double démarrage", L"Arranque dual", L"Dual boot", L"双系统", L"雙系統", L"デュアルブート", L"Çift önyükleme"},
     {L"Connected to Linux", L"Mit Linux verbunden", L"Connecté à Linux", L"Conectado a Linux", L"Conectado ao Linux", L"已连接 Linux", L"已連接 Linux", L"Linux と接続済み", L"Linux’a bağlı"},
+    {L"Switch anyway? Eco is still waiting on Linux. Start Linux once first, or its screen may come up wrong.", L"Trotzdem wechseln? Eco wartet noch unter Linux. Starte zuerst einmal Linux, sonst ist dort das Bild vielleicht gestört.", L"Changer quand même ? Éco attend encore sous Linux. Démarrez d’abord Linux une fois, sinon son affichage peut être perturbé.", L"¿Cambiar de todos modos? Eco sigue pendiente en Linux. Inicia Linux una vez antes, o su pantalla puede verse mal.", L"Mudar mesmo assim? O Eco ainda está pendente no Linux. Inicie o Linux uma vez antes, ou a tela dele pode ficar com problemas.", L"仍要切换？Linux 上的集显模式仍在等待生效。请先启动一次 Linux，否则其屏幕可能显示异常。", L"仍要切換？Linux 上的節能模式仍在等待生效。請先啟動一次 Linux，否則其螢幕可能顯示異常。", L"切り替えますか？Linux でエコの適用待ちです。先に Linux を一度起動しないと、画面が正しく表示されないことがあります。", L"Yine de geçilsin mi? Eko, Linux’ta hâlâ bekliyor. Önce Linux’u bir kez başlatın, yoksa ekranı bozuk açılabilir."},
     {L"Sharing with Linux is off", L"Teilen mit Linux ist aus", L"Le partage avec Linux est désactivé", L"Compartir con Linux está desactivado", L"O compartilhamento com o Linux está desligado", L"已关闭与 Linux 共享", L"已關閉與 Linux 共享", L"Linux との共有はオフです", L"Linux ile paylaşım kapalı"},
     {L"Sharing was switched off on Linux", L"Teilen wurde unter Linux ausgeschaltet", L"Le partage a été désactivé sous Linux", L"Se desactivó el uso compartido en Linux", L"O compartilhamento foi desligado no Linux", L"已在 Linux 上关闭共享", L"已在 Linux 上關閉共享", L"共有は Linux 側でオフにされました", L"Paylaşım Linux tarafında kapatıldı"},
     {L"Install Orbit on Linux next", L"Als Nächstes unter Linux installieren", L"Installez ensuite Orbit sur Linux", L"Ahora instala Orbit en Linux", L"Agora instale o Orbit no Linux", L"接下来在 Linux 上安装 Orbit", L"接下來在 Linux 上安裝 Orbit", L"次は Linux に Orbit をインストール", L"Sırada Linux’a Orbit kurmak var"},
@@ -635,6 +636,7 @@ static constexpr const wchar_t* kBuildName = ORBIT_CHANNEL == 0 ? L"Orbit Dev" :
 
 struct Device {
     bool linux = false;                        // Orbit is wanted on Linux too and isn't there yet
+    bool linuxEco = false;                     // Eco is the mode picked last on Linux: it may still wait there for a start of Linux
     bool sim = false, tested = true, dgpu = true, eco = true, mux = true, canQueue = true, queue = true;
     bool charger = false, meter = false, orbitUpdates = true, appUpdates = true, queueUltimate = true;
     std::wstring model, gpu, keyboard = L"rgb", helper, ghelper, windows;
@@ -651,7 +653,7 @@ static Device ParseDevice(const JVal& j) {
     b(L"sim", d.sim); b(L"tested", d.tested); b(L"dgpu", d.dgpu); b(L"eco", d.eco); b(L"mux", d.mux); b(L"canQueue", d.canQueue); b(L"queue", d.queue);
     b(L"orbitUpdates", d.orbitUpdates); b(L"appUpdates", d.appUpdates); b(L"queueUltimate", d.queueUltimate);
     b(L"charger", d.charger); b(L"meter", d.meter);
-    b(L"linux", d.linux);
+    b(L"linux", d.linux); b(L"linuxEco", d.linuxEco);
     d.gpu = j[L"gpu"].str();
     d.dual = j[L"dual"].str();
     d.model = j[L"model"].str(); d.keyboard = j[L"keyboard"].str(L"rgb");
@@ -2960,6 +2962,7 @@ struct ActionUi {
     Media::TranslateTransform askX{nullptr};
     Tween e, turn;                         // grown in 0..1; the glyph's one turn as it appears
     bool on = false, asking = false;
+    bool ultimate = false;                 // the arrow to Ultimate was used while Eco waits on Linux: the bar asks first
     std::wstring text, cur;
     ActionItem item;                       // the one showing
     std::vector<ActionItem> frames;        // the worst one, then the rest counted by type; the bar flips through them
@@ -3335,12 +3338,18 @@ static Controls::Border RoundButton(double size, const wchar_t* glyph, Color fg,
     return b;
 }
 
+static void AskUltimate(bool on);
 // A pill's ‹ or › (clicked, or an arrow key): send its command and show the request at once.
 static void StepPill(bool isGpu, bool next) {
     if (!g_menu) return;
     auto& pu = isGpu ? g_menu->gpu : g_menu->prof;
     std::string c = next ? pu.nextCmd : pu.prevCmd;   // a copy: RefreshMenu below rewrites the commands
     if (c.empty()) return;                           // end of the row, or the pill is busy
+    if (isGpu) {
+        // Ultimate, with the block for Linux's Eco still in place, leaves Linux without its display driver
+        if (c == "mux ultimate" && g_dev.linuxEco) { AskUltimate(true); return; }
+        AskUltimate(false);
+    }
     if (c == "open") {                               // can't be done from here: G-Helper can
         AllowSetForegroundWindow(ASFW_ANY);
         SendCommand(c);
@@ -6961,6 +6970,10 @@ static std::vector<ActionItem> ActionItems() {
     auto& w = *g_w;
     std::vector<ActionItem> v;
     auto has = [](const std::wstring& list, const wchar_t* one) { return (L"," + list + L",").find(L"," + std::wstring(one) + L",") != std::wstring::npos; };
+    if (g_connected && g_menu && g_menu->action.ultimate && g_dev.linuxEco && w.mode == L"hybrid" && w.pending != L"ultimate" && w.switching.empty()) {
+        std::wstring t = Tr(L"Switch anyway? Eco is still waiting on Linux. Start Linux once first, or its screen may come up wrong.");
+        v.push_back({L"ultimate", t, t, L"pending reboot"});
+    }
     if (!g_connected) {
         // the rest comes from the helper, so none of it is current
         v.push_back({L"helper", Tr(L"GPU Orbit Helper stopped"), Tr(L"Start it?"), L"helper error", true});
@@ -7008,7 +7021,7 @@ static bool WidgetBusy(const std::wstring& phase) { return phase == L"download" 
 static std::vector<ActionItem> ActionFrames() {
     // the widget's own update under way has the bar to itself; it only tells, there is nothing to click
     std::wstring wphase = g_w->updates[L"widgetPhase"].str(), wver = WidgetName(g_w->updates[L"widget"].str());
-    if (g_connected && WidgetBusy(wphase))
+    if (g_connected && WidgetBusy(wphase) && !(g_menu && g_menu->action.ultimate))
         return {{L"widgetbusy", TrF(wphase == L"download" ? L"Downloading Orbit {0}" : wphase == L"compile" ? L"Compiling Orbit {0}" : wphase == L"approve" ? L"Approve Orbit {0}" : L"Updating Orbit to {0}", wver), L"", L"Orbit update"}};
     auto items = ActionItems();
     std::vector<ActionItem> v;
@@ -7037,6 +7050,7 @@ static void DoAction(const std::wstring& key) {
     else if (key == L"ghelper" || key == L"hardware" || key == L"settings") SendCommand("open");      // starts it if it isn't running
     else if (key == L"install") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("ghelper get"); }
     else if (key == L"sim") SendCommand("sim stop");
+    else if (key == L"ultimate") SendCommand("mux ultimate");
     else if (key == L"backup") g_retry = true;
     else if (key.starts_with(L"stats")) SendCommand("stats");
     else if (key == L"helper") {                          // its own logon task, as at sign-in
@@ -7205,6 +7219,20 @@ static void RefreshAction() {
     else if (show) { a.e.Set(0, 360, InOutCubic); EnsureMenuTick(); }
     else a.e.Jump(on ? 1 : 0);
     LayoutMenu(show);
+}
+// the arrow to Ultimate while Eco waits on Linux: the question comes up at once, in place of what the bar said
+static void AskUltimate(bool on) {
+    auto& a = g_menu->action;
+    if (a.ultimate == on) return;
+    if (a.asking) SetAsking(false);
+    a.ultimate = on;
+    RefreshAction();
+    if (on && a.on && a.item.key == L"ultimate") SetAsking(true);
+}
+// the bar's question is answered with no, or left
+static void EndAsking() {
+    if (g_menu->action.ultimate) AskUltimate(false);
+    else SetAsking(false);
 }
 static void BuildAction(MenuUi& m) {
     auto& a = m.action;
@@ -7377,11 +7405,11 @@ static void BuildAction(MenuUi& m) {
         });
         a.ask.Children().Append(b);
     };
-    button(false, [] { SetAsking(false); });
+    button(false, [] { EndAsking(); });
     button(true, [] {
-        SetAsking(false);
         std::wstring key = g_menu->action.item.key;
-        if (key != L"widget" && key != L"widgetfail") CloseMenu();        // stays open to show how that one gets on
+        EndAsking();
+        if (key != L"widget" && key != L"widgetfail" && key != L"ultimate") CloseMenu();        // stays open to show how that one gets on
         DoAction(key);
     });
     a.root.Children().Append(a.ask);
@@ -7705,7 +7733,7 @@ static void BuildMenu() {
         }
         if (k == VK::Escape && mm.set.on) { e.Handled(true); SetSettings(false); return; }
         if (k == VK::Escape && mm.editing) { e.Handled(true); SetEditing(false); return; }
-        if (k == VK::Escape && mm.action.asking) { e.Handled(true); SetAsking(false); return; }
+        if (k == VK::Escape && mm.action.asking) { e.Handled(true); EndAsking(); return; }
         if (k == VK::Escape) { e.Handled(true); CloseMenu(); return; }
         if (mm.editing) return;
         if (k == VK::Left || k == VK::Right) {
@@ -7785,7 +7813,7 @@ static void OpenMenu() {
     m.editGlyph.Text(L"\xE70F");
     m.editGlyph.Foreground(Brush(cTextOff));
     AnimateColor(m.editBg, cTileOff, 1);
-    if (m.action.asking) SetAsking(false);
+    if (m.action.asking || m.action.ultimate) EndAsking();
     m.action.hover = false;
     if (!m.action.frames.empty()) ShowFrame(m.action, m.action.frames[0]);      // the worst one first, every time
     if (m.tailTimer) { m.tailTimer.Stop(); m.tailTimer = nullptr; }

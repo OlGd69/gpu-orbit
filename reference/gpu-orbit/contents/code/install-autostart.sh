@@ -38,7 +38,7 @@ fi
 U="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/gpu-orbit-helper.service"
 P="$HERE/helper.py"
 # the code it runs, so a widget update that changes it restarts the service (the unit text changes)
-HV=$(cd "$(dirname "$P")" && cat helper.py battery.py ghmenu.py fnesc.py shared.py updates.py laptop.py sim.py releases.py 2>/dev/null | md5sum | cut -c1-12)
+HV=$(cd "$(dirname "$P")" && cat ./*.py 2>/dev/null | md5sum | cut -c1-12)
 UW=$(cat <<EOF
 # Written by the GPU Orbit widget (install-autostart.sh). Delete this file to undo.
 # code $HV
@@ -47,6 +47,8 @@ UW=$(cat <<EOF
 [Unit]
 Description=GPU Orbit helper: readings for the widget, Fn+Esc
 ConditionPathExists=$P
+# ends with the session and starts with the next one, which may be another desktop (the user manager can outlive both)
+PartOf=graphical-session.target
 
 [Service]
 ExecStart=/usr/bin/python3 -I $P

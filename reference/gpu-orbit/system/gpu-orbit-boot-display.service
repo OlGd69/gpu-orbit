@@ -1,0 +1,16 @@
+# GPU Orbit: loads NVIDIA's display driver before the login screen when Ultimate meets a leftover Eco block (see the script).
+# On from the start, through a link in graphical.target.wants: it does nothing in any other case.
+# To turn it off: sudo systemctl mask gpu-orbit-boot-display.service
+[Unit]
+Description=GPU Orbit: display driver for Ultimate after an unfinished Eco
+After=ghelper-gpu-boot.service systemd-udev-trigger.service systemd-modules-load.service local-fs.target
+Before=display-manager.service nvidia-powerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/gpu-orbit/gpu-orbit-boot-display.sh
+TimeoutStartSec=30
+ProtectHome=true
+
+[Install]
+WantedBy=graphical.target

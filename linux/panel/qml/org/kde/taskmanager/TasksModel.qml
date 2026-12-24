@@ -4,6 +4,7 @@ import QtQuick
 QtObject {
     enum GroupMode { GroupDisabled = 0, GroupApplications = 1 }
     property bool filterByVirtualDesktop
+    property var virtualDesktop
     property bool filterByScreen
     property bool filterByActivity
     property int groupMode

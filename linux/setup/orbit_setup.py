@@ -94,6 +94,15 @@ def os_name():
     return "Linux"
 
 
+def system_language(codes):
+    """The row of the system's language (as the widget's Lang.js, of), English when there are no words for it."""
+    name = QLocale.system().name().replace("_", "-")
+    base = name.split("-")[0]
+    if base == "zh":
+        base = "zh-Hant" if re.search("Hant|(TW|HK|MO)$", name) else "zh-Hans"
+    return codes.index(base) if base in codes else 0
+
+
 def desktop():
     d = (os.environ.get("XDG_CURRENT_DESKTOP") or "").upper()
     return "plasma" if "KDE" in d else "gnome" if "GNOME" in d else "other"
@@ -119,44 +128,6 @@ for (var i = 0; i < ps.length; i++) {
 print(JSON.stringify(r));
 """
 
-# The widget into the panel and place picked in the setup. Places: "start" (after a launcher that leads), "middle"
-# (between two spacers; with one, a second goes after the widget), "end", "tray" and "clock" (just before them).
-# An unknown panel: the main screen's with the system tray, else any with one, else the first.
-ADD_WIDGET_JS = """
-var best = panelById(%d), place = "%s";
-if (!best) {
-    var ps = panels(), score = -1;
-    for (var i = 0; i < ps.length; i++) {
-        var ws = ps[i].widgets(), tray = false;
-        for (var j = 0; j < ws.length; j++) if (ws[j].type == "org.kde.plasma.systemtray") tray = true;
-        var s = (tray ? 2 : 0) + (ps[i].screen == 0 ? 1 : 0);
-        if (s > score) { score = s; best = ps[i]; }
-    }
-}
-if (best) {
-    var ws = best.widgets(), order = [];
-    for (var j = 0; j < ws.length; j++) order.push({t: ws[j].type, i: ws[j].index});
-    order.sort(function (a, b) { return a.i - b.i; });
-    var spacers = [], at = -1, launchers = ["org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash"];
-    for (var j = 0; j < order.length; j++) if (order[j].t == "org.kde.plasma.panelspacer") spacers.push(order[j].i);
-    for (var j = 0; j < order.length; j++) {
-        if (place == "tray" && order[j].t == "org.kde.plasma.systemtray") at = order[j].i;
-        if (place == "clock" && order[j].t == "org.kde.plasma.digitalclock") at = order[j].i;
-    }
-    if (place == "start") at = order.length && launchers.indexOf(order[0].t) >= 0 ? order[0].i + 1 : 0;
-    if (place == "middle" && spacers.length >= 2) at = spacers[1];
-    if (place == "middle" && spacers.length == 1) at = spacers[0] + 1;
-    if (at < 0 && place != "end") {             // what the place names isn't there (any more): next to the tray, else the end
-        for (var j = 0; j < order.length; j++) if (order[j].t == "org.kde.plasma.systemtray") at = order[j].i;
-    }
-    var w = best.addWidget("%s");
-    if (at >= 0) w.index = at;
-    if (place == "middle" && spacers.length == 1) { var sp = best.addWidget("org.kde.plasma.panelspacer"); sp.index = w.index + 1; }
-    print("added to panel " + best.id + " on screen " + best.screen + ", " + place + ", at " + w.index);
-}
-"""
-
-
 def hide_entry(hide):
     """Setup is a setup: once Orbit is installed, its app-menu entry is hidden for this user (a copy of the package's
     entry marked NoDisplay in ~/.local/share/applications); removing Orbit takes the copy away again."""
@@ -178,6 +149,35 @@ def hide_entry(hide):
 
 
 GNOME_EXT = "gpu-orbit@oliver.github.io"
+TOP_BAR = ("start", "clock", "tray", "end")         # the places in GNOME's top bar (the extension moves the button)
+
+
+def top_bar_place(place):
+    """Tells orbit-panel (it may have been started a moment ago) where in GNOME's top bar the button goes."""
+    rc, out = -1, ""
+    for _ in range(12 if place in TOP_BAR else 0):
+        rc, out = run(["gdbus", "call", "--session", "-d", "org.oliver.GpuOrbit.Panel", "-o", "/org/oliver/GpuOrbit/Panel",
+                       "-m", "org.oliver.GpuOrbit.Panel.SetPlace", place], 10)
+        if rc == 0:
+            break
+        time.sleep(0.7)
+    log("top bar:", place, rc, out[-200:])
+
+
+def desks():
+    """The widget's own module about the desktops of this laptop (desks.py)."""
+    if code_dir() not in sys.path:
+        sys.path.insert(0, code_dir())
+    import desks as d
+    return d
+
+
+def add_widget(panel, place):
+    place = place if place in ("start", "middle", "end", "tray", "clock") else "tray"
+    desks()                                             # the widget's own modules are importable from here on
+    import panels
+    rc, out = plasma_script(panels.ADD_JS % (int(panel or -1), place, PLASMOID_ID))
+    log("widget:", rc, out)
 
 
 def bitlocker():
@@ -195,9 +195,10 @@ def panel_command():
     return ["/usr/bin/python3", "-I", os.path.join(SHARE, "panel", "orbit_panel.py")]
 
 
-def panel_route(on):
-    """Outside Plasma: Orbit in the tray, from login (an autostart entry that starts it as its own user unit, so Remove
-    can stop it), and now. Not in a Plasma session (NotShowIn=KDE), where the widget is in the panel."""
+def panel_route(on, now=True):
+    """Outside Plasma: Orbit in the tray or GNOME's top bar, from login (an autostart entry that starts it as its own user
+    unit, so Remove can stop it), and now. Not in a Plasma session (NotShowIn=KDE), where the widget is in the panel: from
+    there the entry is only written (now=False), for the other desktops this user may log in to."""
     unit = ["systemd-run", "--user", "--quiet", "--collect", "--unit=gpu-orbit-panel"] + \
            [f"--setenv={v}" for v in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP",
                                        "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS")]
@@ -212,7 +213,7 @@ def panel_route(on):
         f.write("[Desktop Entry]\nType=Application\nName=GPU Orbit\nComment=GPU Orbit in the tray\n"
                 "Icon=org.oliver.gpuorbit\nExec=" + " ".join(cmd) + "\nNotShowIn=KDE;\nNoDisplay=true\n"
                 "X-GNOME-Autostart-enabled=true\n")
-    return run(cmd, 20)
+    return run(cmd, 20) if now else (0, "for other desktops, from login")
 
 
 def asusctl_installable():
@@ -277,6 +278,25 @@ def ours_for_windows():
     return shared.Shared().ours()
 
 
+def arrive(c):
+    """The first-login page's choices: where Orbit goes on this desktop, and the same menu as on the other or its own."""
+    log("first login here:", json.dumps(c), desktop())
+    try:
+        if desktop() == "plasma":
+            if not widget_on_panel():
+                add_widget(c.get("panel"), c.get("place"))
+        elif desktop() == "gnome":
+            run(["gnome-extensions", "enable", GNOME_EXT], 20)
+            top_bar_place(c.get("place"))
+        if c.get("asked"):                              # without another desktop's menu to take over there was no question
+            import urllib.request
+            url = "http://127.0.0.1:47239/set?syncDesktops=" + ("1&from=" + str(c.get("from", "")) if c.get("sync") else "0")
+            with urllib.request.urlopen(url, timeout=10) as r:
+                log("same menu:", r.read().decode()[:100])
+    except Exception as e:
+        log("first login here:", repr(e))
+
+
 class Setup(QObject):
     changed = Signal()
     told = Signal(str, str)          # part key, state: run | ok | fail
@@ -295,10 +315,7 @@ class Setup(QObject):
         self._strings["t"].update(extra)
         codes = self._strings["codes"]
         saved = load(CHOICES, {}).get("language", "")
-        sysl = QLocale.system().name().replace("_", "-")
-        self._lang = codes.index(saved) if saved in codes else next(
-            (i for i, c in enumerate(codes) if sysl == c or sysl.split("-")[0] == c or
-             (c == "zh-Hans" and sysl in ("zh-CN", "zh-SG")) or (c == "zh-Hant" and sysl in ("zh-TW", "zh-HK"))), 0)
+        self._lang = codes.index(saved) if saved in codes else system_language(codes)
         self._dual = {"windows": False, "other": "", "mine": "", "name": "Windows", "waiting": False, "wants": False,
                       "locked": False}
         self._parts = []
@@ -382,6 +399,8 @@ class Setup(QObject):
                 ps = json.loads(plasma_script(PANELS_JS)[1])
             except ValueError:
                 ps = []
+        elif desktop() == "gnome":              # one bar, always at the top of the main screen
+            ps = [{"id": -1, "loc": "top", "screen": 0, "places": list(TOP_BAR)}]
         else:
             ps = []
         self._panels = sorted(ps, key=lambda p: -((2 if p.get("tray") else 0) + (1 if p.get("screen") == 0 else 0)))
@@ -432,6 +451,29 @@ class Setup(QObject):
     def dual(self):
         return self._dual
 
+    # ---- the first login to another desktop (--only here; the widget's helper opens it once)
+    @Property("QVariantMap", constant=True)
+    def here(self):
+        """This desktop's name, and the one whose menu it can take over."""
+        try:
+            d = desks()
+            o = d.others()
+            now = d.now()
+            return {"name": d.name(now) if now else "", "from": o[0] if o else "", "fromName": d.name(o[0]) if o else ""}
+        except Exception as e:
+            log("desktops:", repr(e))
+            return {"name": "", "from": "", "fromName": ""}
+
+    @Slot()
+    def seen(self):
+        if not self._demo:
+            desks().mark()
+
+    @Slot("QVariantMap")
+    def arrive(self, c):
+        if not self._demo:          # not a daemon thread: it ends even when the window has closed already
+            threading.Thread(target=arrive, args=(dict(c),)).start()
+
     # ---- installing
     @Slot("QVariantMap")
     def install(self, c):
@@ -475,9 +517,12 @@ class Setup(QObject):
             if not self._helper_answers():
                 self.told.emit("orbit", "fail")
                 return self.ended.emit("err.helper", "")
-            if desktop() != "plasma":
-                rc, out = panel_route(True)
-                log("tray:", rc, out[-300:])
+            # every desktop here gets its own part, whichever this runs on: Plasma the widget, GNOME the top bar, others the tray
+            rc, out = panel_route(True, desktop() != "plasma")
+            log("tray:", rc, out[-300:])
+            if desktop() != "gnome" and shutil.which("gnome-extensions"):
+                rc, out = run(["gnome-extensions", "enable", GNOME_EXT], 20)
+                log("gnome extension, for a GNOME session:", rc, out[-200:])
             if desktop() == "gnome":
                 # GNOME finds an extension installed since login only at the next login: say so on the last page
                 rc, out = run(["gnome-extensions", "enable", GNOME_EXT], 20)
@@ -485,10 +530,9 @@ class Setup(QObject):
                 log("gnome extension:", rc, out[-200:], info[-200:])
                 self._relogin = "ACTIVE" not in info.upper()
                 self.addYourselfChanged.emit()
+                top_bar_place(c.get("place"))
             if desktop() == "plasma" and not widget_on_panel():
-                place = c.get("place") if c.get("place") in ("start", "middle", "end", "tray", "clock") else "tray"
-                rc, out = plasma_script(ADD_WIDGET_JS % (int(c.get("panel") or -1), place, PLASMOID_ID))
-                log("widget:", rc, out)
+                add_widget(c.get("panel"), c.get("place"))
                 time.sleep(2)
                 self.addYourself = not widget_on_panel()       # Install still ends well: the last page says how to add it
                 self.addYourselfChanged.emit()
@@ -503,6 +547,10 @@ class Setup(QObject):
             elif self._dual["windows"] and os.path.exists(DUAL):
                 save(DUAL, {"state": "installed", "wants": False})
             hide_entry(True)
+            try:
+                desks().mark()                          # no first-login page on the desktop this was installed from
+            except Exception as e:
+                log("desktops:", repr(e))
             log("install: done")
             self.ended.emit("", "")
         except Exception as e:                          # anything unforeseen ends as "Setup failed", with the details in the log
@@ -573,7 +621,7 @@ class Setup(QObject):
             shutil.rmtree(DATA, ignore_errors=True)
         hide_entry(False)
         panel_route(False)
-        if desktop() == "gnome":
+        if shutil.which("gnome-extensions"):
             run(["gnome-extensions", "disable", GNOME_EXT], 20)
         if desktop() == "plasma":
             rc, out = plasma_script(f"panels().forEach(function(p){{p.widgets().forEach(function(w){{ if (w.type=='{PLASMOID_ID}') w.remove(); }})}})")

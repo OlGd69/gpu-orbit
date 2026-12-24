@@ -26,11 +26,58 @@ Item {
     function c(name, fallback) { return menu ? menu[name] : fallback }
 
     // as tall as it gets with the tallest section open, so the window never changes size
-    readonly property real fullH: 12 + 30 + langBody.implicitHeight + 8 + 4 * (headH + 8)
+    readonly property real fullH: 12 + 30 + langBody.implicitHeight + 8 + headN * (headH + 8)
                                   + Math.max(fontBody.implicitHeight, placeBody.implicitHeight, servBody.implicitHeight, featBody.implicitHeight) + 8
                                   + 4 + infoH + 20
-    readonly property real plateH: 12 + 30 + langWrap.height + 4 * (headH + 8) + wrap0.height + wrap1.height + wrap2.height + wrap3.height
+    readonly property real plateH: 12 + 30 + langWrap.height + headN * (headH + 8) + wrap0.height + wrap1.height + wrap2.height + wrap3.height
                                    + 4 + infoH + 20
+    // Position: Plasma's edit mode, or the places in GNOME's top bar; a tray icon stays where the desktop puts it
+    readonly property string desk: orbit && orbit.inPlasma ? "plasma" : dev.desktop === "gnome" ? "gnome" : "other"
+    readonly property bool canPlace: desk === "plasma" || desk === "gnome"
+    readonly property int headN: canPlace ? 4 : 3
+    readonly property var spots: [["start", "At the left"], ["clock", "Left of the clock"], ["tray", "Left of the tray icons"], ["end", "At the right"]]
+    // Plasma's panels: [key, name] for what this laptop has (no choice with a single panel)
+    readonly property var panelInfo: orbit ? orbit.panelInfo : ({})
+    readonly property string panelsNow: orbit ? orbit.panelsPick || (orbit.smart ? orbit.panelsMode : panelInfo.now || "") : ""
+    readonly property var panelModes: {
+        if (!panelInfo.edges || panelInfo.n < 2) return []
+        const e = { top: "All top panels", bottom: "All bottom panels", left: "All left panels", right: "All right panels" }
+        const v = []
+        if (panelInfo.edges.length > 1) for (const k of panelInfo.edges) v.push([k, e[k]])
+        v.push(["all", "All panels"])
+        return v
+    }
+    // the choice by its name; one copy: its panel; copies in no pattern: Manual
+    readonly property var edgeNames: ({ top: "Top panel", bottom: "Bottom panel", left: "Left panel", right: "Right panel" })
+    readonly property string placeName: {
+        const m = panelModes.find(m => m[0] === panelsNow)
+        return m ? m[1] : panelsNow === "manual" ? "Manual" : (orbit && edgeNames[orbit.edge]) || "In the panel"
+    }
+    function panelsLine() { return smart ? "Smart" : panelModes.length > 0 ? placeName : "In the panel" }
+    readonly property var placeNames: {
+        const side = orbit && (orbit.edge === "left" || orbit.edge === "right")
+        const n = side ? { start: "At the top", clock: "Above the clock", middle: "In the middle", tray: "Above the tray icons", end: "At the bottom" }
+                       : { start: "At the left", clock: "Left of the clock", middle: "In the middle", tray: "Left of the tray icons", end: "At the right" }
+        return orbit ? orbit.spot.places.map(k => [k, n[k]]) : []
+    }
+    // Smart's own two: the edge its panel is at, and the screen it lives on ([connector, name])
+    readonly property bool smart: panelsNow.split("-")[0] === "smart"
+    readonly property var smartEdges: (panelInfo.edges || []).map(e => [e, edgeNames[e]])
+    readonly property string smartEdge: panelsNow.slice(6) || (orbit ? orbit.edge : "")
+    readonly property var screens: {
+        const v = Array.from(Qt.application.screens).map(s => [s.name, /^(eDP|LVDS|DSI)/.test(s.name) ? "Built-in" : s.model || s.name])
+        return v.map(s => [s[0], v.filter(o => o[1] === s[1]).length > 1 ? s[0] : s[1]])        // two alike: by connector
+    }
+    property string screenPick: ""       // shown at once, until the helper says it back
+    Connections { target: set.orbit; function onPrimaryChanged() { set.screenPick = "" } }
+    readonly property string screenNow: {
+        if (screenPick !== "") return screenPick
+        if (!orbit) return ""
+        if (orbit.primary !== "") return orbit.primary
+        const c = ((orbit.copies && orbit.copies.all) || []).find(c => c[1] === 0)               // Plasma's own
+        return c && c[3] ? c[3] : screens.length ? screens[0][0] : ""
+    }
+    onOnChanged: if (on && orbit) orbit.readPanels()
     property bool fromTop: menu ? menu.fromTop : false
 
     function toggle(i) { note = ""; openIdx = openIdx === i ? -1 : i }
@@ -89,8 +136,9 @@ Item {
             DropDown { id: langWrap; idx: 4; body: langBody }
             Head { idx: 0; icon: "text_fields"; title: "Font"; sub: set.note !== "" ? set.note : set.fontLine(); bad: set.note !== "" }
             DropDown { id: wrap0; idx: 0; body: fontBody }
-            Head { idx: 1; icon: "dock_to_bottom"; title: "Position"; sub: "In the panel" }
-            DropDown { id: wrap1; idx: 1; body: placeBody }
+            Head { idx: 1; icon: "dock_to_bottom"; title: "Position"; visible: set.canPlace
+                   sub: set.desk === "gnome" ? (set.spots.find(s => s[0] === set.orbit.topBarPlace) || set.spots[2])[1] : set.panelsLine() }
+            DropDown { id: wrap1; idx: 1; visible: set.canPlace; body: placeBody }
             Head { idx: 2; icon: "apps"; title: "Services"; sub: set.servLine(); bad: set.servBad() }
             DropDown { id: wrap2; idx: 2; body: servBody }
             Head { idx: 3; icon: "checklist"; title: "Features"; sub: set.featLine() }
@@ -111,7 +159,7 @@ Item {
                     required property int index
                     width: parent.width; height: 18
                     Text { x: 8; opacity: 0.7; text: set.tr(modelData[0]); font.family: set.c("textFont", ""); font.pixelSize: 12; color: set.c("cSubOff", "#cac4d0") }
-                    Text { x: 84; width: parent.width - 92; elide: Text.ElideRight; text: modelData[1]
+                    RollText { x: 84; width: parent.width - 92; running: set.on; edgeColor: set.c("cCard", "#1c1b1f"); text: modelData[1]
                            font.family: set.c("textFont", ""); font.pixelSize: 12; color: set.c("cSubOff", "#cac4d0") }
                     // five clicks on the build line within 3 s: the orrery on the widget (as on Windows)
                     MouseArea {
@@ -205,17 +253,58 @@ Item {
             Action { width: (set.innerW - 14) / 2; text: "Import a file"; enabled: set.connected && !set.dev.sim; onClicked: fileDialog.open() }
         }
     }
-    // Position: Plasma's own panel edit mode moves it
+    // Position: Plasma's own panel edit mode moves it; in GNOME's top bar it goes where it is told
     Column {
         id: placeBody
         parent: wrap1.inner
         width: set.innerW - 8
+        Repeater {
+            model: set.desk === "gnome" ? set.spots : []
+            Option {
+                required property var modelData
+                width: parent.width; height: 32
+                key: modelData[0]; label: set.tr(modelData[1])
+                chosen: set.orbit && set.orbit.topBarPlace === key
+                onPicked: set.orbit.setTopBarPlace(key)
+            }
+        }
+        // one copy on show, on the primary screen or the next one free; off: which panels, when there is more than one
+        Switch {
+            visible: set.desk === "plasma" && (set.smart || set.panelInfo.screens > 1)
+            title: "Smart"
+            on: set.smart
+            onFlipped: v => set.orbit.setSmart(v)
+        }
+        SmartRow {
+            on: !set.smart && set.panelModes.length > 0
+            sub: set.orbit && set.orbit.panelsPick !== "" ? "Applying\u2026" : "Panels"
+            choices: set.panelModes; now: set.panelsNow; other: set.placeName
+            onPicked: k => set.orbit.pickPanels(k)
+        }
+        SmartRow {
+            on: set.smart && set.smartEdges.length > 1
+            sub: "Panel"
+            choices: set.smartEdges; now: set.smartEdge
+            onPicked: k => set.orbit.pickPanels("smart-" + k)
+        }
+        SmartRow {
+            on: set.smart && set.screens.length > 1
+            sub: "Primary screen"
+            choices: set.screens; now: set.screenNow
+            onPicked: k => { set.screenPick = k; set.orbit.hubSet("screen", k) }
+        }
+        // where in the panel, with Smart or without
+        SmartRow {
+            on: set.placeNames.length > 1
+            sub: set.orbit && set.orbit.placePick !== "" ? "Applying\u2026" : "Placement"
+            choices: set.placeNames; now: set.orbit ? set.orbit.placePick || set.orbit.spot.now : ""; other: "Manual"
+            onPicked: k => set.orbit.pickPlace(k)
+        }
         Item {
+            visible: set.desk === "plasma"
             width: parent.width; height: 46
-            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 120; wrapMode: Text.Wrap
-                   text: set.tr("Move it in the panel\u2019s edit mode"); font.family: set.c("textFont", ""); font.pixelSize: 12; color: set.c("cSubOff", "#cac4d0") }
-            Action { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                     width: 96; height: 26; text: "Edit panel"; onClicked: { set.orbit.panelEditMode(); set.menu.close() } }
+            Action { x: 4; anchors.verticalCenter: parent.verticalCenter
+                     width: parent.width - 8; height: 34; text: "Edit manually"; onClicked: { set.orbit.panelEditMode(); set.menu.close() } }
         }
     }
     // Services: the two programs behind the widget, then the background switches
@@ -331,6 +420,7 @@ Item {
         const v = []
         if (dev.channel && dev.channel !== "dev") v.push(["orbitUpdates", "Orbit updates", "Checks GitHub once a day"])
         v.push(["appUpdates", "App updates", "Checks dnf and Flatpak every hour"])
+        if (dev.manyDesktops) v.push(["syncDesktops", "Sync menus between desktops", dev.desktops.join(" \u00B7 ")])
         return v
     }
     function features() {
@@ -395,7 +485,7 @@ Item {
             Column {
                 x: 46; width: parent.width - 46 - 44; anchors.verticalCenter: parent.verticalCenter
                 Text { text: set.tr(hd.title); font.family: set.c("textFont", ""); font.pixelSize: 14; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5") }
-                Text { width: parent.width; elide: Text.ElideRight; text: set.tr(hd.sub); font.family: set.c("textFont", ""); font.pixelSize: 12
+                RollText { width: parent.width; running: set.on; edgeColor: hm.containsMouse ? "#35323b" : set.c("cTileOff", "#2b2930"); text: set.tr(hd.sub); font.family: set.c("textFont", ""); font.pixelSize: 12
                        color: hd.bad ? (set.orbit ? set.orbit.cRed : "#ff453a") : set.c("cSubOff", "#cac4d0") }
             }
             Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
@@ -449,6 +539,111 @@ Item {
         }
         MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: op.picked() }
     }
+    // a choice with arrows either side; a swipe over it steps too, once per gesture (as the menu's pills)
+    component Stepper: Rectangle {
+        id: st
+        property string title: ""
+        property string sub: ""
+        property bool canPrev: true
+        property bool canNext: true
+        signal step(int d)
+        function go(d) { if (d < 0 ? canPrev : canNext) step(d) }
+        height: 52; radius: 26
+        color: "#3a3740"
+        Repeater {
+            model: 2
+            Rectangle {
+                required property int index
+                readonly property bool can: index === 0 ? st.canPrev : st.canNext
+                x: index === 0 ? 8 : st.width - 44; y: 8; width: 36; height: 36; radius: 18
+                scale: arrowM.pressed && can ? 0.92 : 1
+                Behavior on scale { NumberAnimation { duration: 140 * (set.menu ? set.menu.ds : 1); easing.type: Easing.InOutCubic } }
+                Behavior on color { ColorAnimation { duration: 140 * (set.menu ? set.menu.ds : 1) } }
+                color: arrowM.containsMouse && can ? "#24ffffff" : "#10ffffff"
+                opacity: can ? 1 : 0.3
+                Behavior on opacity { NumberAnimation { duration: 200 * (set.menu ? set.menu.ds : 1) } }
+                Text { anchors.centerIn: parent; text: index === 0 ? "chevron_left" : "chevron_right"; font.family: set.c("iconFont", ""); font.pixelSize: 18; color: set.c("cTextOff", "#e6e1e5") }
+                MouseArea { id: arrowM; anchors.fill: parent; hoverEnabled: true; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: st.go(index === 0 ? -1 : 1) }
+            }
+        }
+        // the words slide out the way the arrow points and the new ones come in from the other side (the menu's pills)
+        property int idx: 0
+        property int lastIdx: 0
+        property int dir: 1
+        property string shownTitle: ""
+        property string shownSub: ""
+        property real mx: 0
+        property real mo: 1
+        onIdxChanged: { dir = idx >= lastIdx ? 1 : -1; lastIdx = idx }
+        onTitleChanged: Qt.callLater(slide)      // once idx has followed too: it gives the direction
+        onSubChanged: if (!slideA.running && shownTitle === title) subA.restart()
+        Component.onCompleted: { shownTitle = title; shownSub = sub; lastIdx = idx }
+        function slide() { if (set.on && set.openIdx === 1) { if (!slideA.running) slideA.restart() } else { shownTitle = title; shownSub = sub } }
+        SequentialAnimation {
+            id: slideA
+            readonly property real ds: set.menu ? set.menu.ds : 1
+            ParallelAnimation {
+                NumberAnimation { target: st; property: "mo"; to: 0; duration: 220 * slideA.ds; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: st; property: "mx"; to: -18 * st.dir; duration: 220 * slideA.ds; easing.type: Easing.InOutCubic }
+            }
+            ScriptAction { script: { st.shownTitle = st.title; st.shownSub = st.sub; st.mx = 18 * st.dir } }
+            ParallelAnimation {
+                NumberAnimation { target: st; property: "mo"; to: 1; duration: 240 * slideA.ds; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: st; property: "mx"; to: 0; duration: 240 * slideA.ds; easing.type: Easing.InOutCubic }
+            }
+            onFinished: if (st.shownTitle !== st.title) slideA.restart(); else if (st.shownSub !== st.sub) subA.restart()
+        }
+        SequentialAnimation {
+            id: subA
+            NumberAnimation { target: subT; property: "opacity"; to: 0; duration: 160 * slideA.ds; easing.type: Easing.InOutCubic }
+            ScriptAction { script: st.shownSub = st.sub }
+            NumberAnimation { target: subT; property: "opacity"; to: 1; duration: 200 * slideA.ds; easing.type: Easing.InOutCubic }
+        }
+        Item {
+            x: 52 + st.mx; width: parent.width - 104; height: parent.height; opacity: st.mo
+            Text { y: 8; width: parent.width; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
+                   text: set.tr(st.shownTitle); font.family: set.c("textFont", ""); font.pixelSize: 14; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5") }
+            Text { id: subT; y: 28; width: parent.width; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
+                   text: set.tr(st.shownSub); font.family: set.c("textFont", ""); font.pixelSize: 11; color: set.c("cSubOff", "#cac4d0") }
+        }
+        WheelHandler {
+            id: swipe
+            property real sum: 0
+            property bool spent: false
+            orientation: Qt.Horizontal
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: ev => {
+                quiet.restart()
+                if (spent || Math.abs(ev.angleDelta.y) > Math.abs(ev.angleDelta.x)) return
+                sum += ev.angleDelta.x * (ev.inverted ? -1 : 1)
+                if (Math.abs(sum) >= 90) { st.go(sum > 0 ? -1 : 1); spent = true; sum = 0 }
+            }
+            readonly property Timer quiet: Timer { interval: 200; onTriggered: { swipe.spent = false; swipe.sum = 0 } }
+        }
+    }
+    // one of Position's pills: folds open when it applies
+    component SmartRow: Item {
+        id: sr
+        property bool on: false
+        property string sub: ""
+        property var choices: []
+        property string now: ""
+        property string other: ""           // what to call a choice that isn't in the list
+        signal picked(string k)
+        readonly property int at: choices.findIndex(c => c[0] === now)
+        property real e: on ? 1 : 0
+        Behavior on e { NumberAnimation { duration: 260 * (set.menu ? set.menu.ds : 1); easing.type: Easing.InOutCubic } }
+        visible: set.desk === "plasma" && e > 0
+        width: set.innerW - 8; height: 56 * e; opacity: e; clip: true
+        Stepper {
+            x: 4; y: 0; width: parent.width - 8
+            title: sr.choices[sr.at] ? sr.choices[sr.at][1] : sr.other
+            sub: sr.sub; idx: sr.at
+            canPrev: sr.at > 0
+            canNext: sr.at < sr.choices.length - 1
+            onStep: d => sr.picked(sr.choices[sr.at + d][0])
+        }
+    }
     component Action: Rectangle {
         id: ac
         property string text: ""
@@ -491,8 +686,8 @@ Item {
         opacity: set.connected ? 1 : 0.38
         Column {
             x: 14; width: parent.width - 14 - 60; anchors.verticalCenter: parent.verticalCenter
-            Text { text: set.tr(sw.title); font.family: set.c("textFont", ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5") }
-            RollText { width: parent.width; running: set.on; edgeColor: set.c("cTileOff", "#2b2930"); text: set.tr(sw.desc); font.family: set.c("textFont", ""); font.pixelSize: 11; color: set.c("cSubOff", "#cac4d0") }
+            Text { width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; text: set.tr(sw.title); font.family: set.c("textFont", ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5") }
+            RollText { visible: sw.desc !== ""; width: parent.width; running: set.on; edgeColor: set.c("cTileOff", "#2b2930"); text: set.tr(sw.desc); font.family: set.c("textFont", ""); font.pixelSize: 11; color: set.c("cSubOff", "#cac4d0") }
         }
         Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter

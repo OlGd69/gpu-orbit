@@ -8,7 +8,7 @@ namespace GpuOrbit;
 /// <summary>
 /// What Windows and Linux tell each other, over the EFI partition (see Esp), so drive C can be encrypted and Linux never has to touch
 /// it. One JSON object per system, written only by that system:
-///   {"os": "Fedora", "state": "started"|"installed", "wants": true, "orbit": "1.86", "limit": 80, "rev": 7,
+///   {"os": "Fedora", "state": "started"|"installed", "wants": true, "orbit": "1.86", "limit": 80, "rev": 7, "gpu": "eco", "gpuRev": 3,
 ///    "history": {"2026-12-20": 61800, "design": 73000}, "charge": {"adapter": {"62": [48.1, 120]}, "usbc": {}}}
 /// Only administrators reach that partition, so a task does it ("GPU Orbit Shared Files", made by the setup or `orbit.ps1 share on`):
 /// it takes ours from share.json, and leaves theirs next to its own exe, where only it can write. It copies nothing it doesn't know.
@@ -32,6 +32,9 @@ static class Share
     /// <summary>The same, or until the first answer what it left the last time: for saying how things stand, never for using its values.</summary>
     public static JsonObject? Known => !There ? null : linux ?? (answered ? null : before ??= Read(AnswerFile)?["linux"] is JsonObject l ? Clean(l) : null);
     static JsonObject? before;
+    /// <summary>What the task passes on beyond its first version: it is a copy only an administrator can replace, so it may be older than we are.</summary>
+    const string Knows = "gpu";
+    static bool old;
     static volatile bool answered;
     static volatile bool busy, arrived;
     static bool asked;
@@ -48,7 +51,7 @@ static class Share
         if (arrived) { arrived = false; return true; }
         var o = ours();
         long now = Environment.TickCount64;
-        string all = o.ToJsonString(), quick = $"{o["limit"]} {o["rev"]} {o["state"]} {o["wants"]} {o["orbit"]}";
+        string all = o.ToJsonString(), quick = $"{o["limit"]} {o["rev"]} {o["state"]} {o["wants"]} {o["orbit"]} {o["gpu"]} {o["gpuRev"]}";
         if (asked)
         {
             if (all == told) { changedAt = -1; return false; }
@@ -77,7 +80,8 @@ static class Share
                 if (Text(a, "error") is var e && e != "") Log.Warn("share: " + e); else told = ours.ToJsonString();
                 linux = a["linux"] is JsonObject l ? (JsonObject)JsonNode.Parse(Clean(l).ToJsonString())! : null;     // parsed: its numbers read as any kind
                 arrived = answered = true;
-                Log.Info($"share: told Linux; from there: {(linux == null ? "nothing" : $"{Text(linux, "os")} {Text(linux, "orbit")} {Text(linux, "state")}, limit {linux["limit"]} (change {linux["rev"]}), {(linux["history"] as JsonObject)?.Count ?? 0} days of battery history")}");
+                if (Text(a, "knows") != Knows && !old) { old = true; Log.Warn("share: the task is from an older Orbit and leaves the GPU mode out: run the setup again, or orbit.ps1 share on"); }
+                Log.Info($"share: told Linux; from there: {(linux == null ? "nothing" : $"{Text(linux, "os")} {Text(linux, "orbit")} {Text(linux, "state")}, limit {linux["limit"]} (change {linux["rev"]}), GPU mode {linux["gpu"] ?? "none"} (change {linux["gpuRev"] ?? 0}), {(linux["history"] as JsonObject)?.Count ?? 0} days of battery history")}");
                 return;
             }
             Log.Warn("share: no answer from the task");
@@ -113,7 +117,7 @@ static class Share
         }
         catch (Exception e) { error = e.Message; }
         string to = Path.Combine(Home, "shared.json"), tmp = to + ".tmp";
-        File.WriteAllText(tmp, new JsonObject { ["ask"] = id, ["error"] = error, ["linux"] = them }.ToJsonString());
+        File.WriteAllText(tmp, new JsonObject { ["ask"] = id, ["error"] = error, ["knows"] = Knows, ["linux"] = them }.ToJsonString());
         File.Move(tmp, to, true);
         return error == "" ? 0 : 1;
     }
@@ -138,6 +142,7 @@ static class Share
         o["wants"] = j["wants"] is JsonValue w && w.TryGetValue(out bool yes) && yes;
         if (Regex.IsMatch(Text(j, "orbit"), @"^\d{1,4}(\.\d{1,4}){1,3}$")) o["orbit"] = Text(j, "orbit");
         if (Number(j["limit"]) is double l and >= 40 and <= 100 && Number(j["rev"]) is double r and >= 0 and < 1e9) { o["limit"] = (int)l; o["rev"] = (int)r; }
+        if (Text(j, "gpu") is "eco" or "hybrid" && Number(j["gpuRev"]) is double g and >= 1 and < 1e9) { o["gpu"] = Text(j, "gpu"); o["gpuRev"] = (int)g; }
         var days = new SortedDictionary<string, int>(StringComparer.Ordinal);
         int design = 0;
         if (j["history"] is JsonObject h)

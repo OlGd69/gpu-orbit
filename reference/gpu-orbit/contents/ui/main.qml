@@ -13,6 +13,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 import org.kde.taskmanager as TaskManager
 import "Lang.js" as Lang
+import "Smart.js" as Smart
 
 PlasmoidItem {
     id: root
@@ -40,7 +41,50 @@ PlasmoidItem {
     function deviceIn(d) {
         device = d
         if (d.prefs && d.prefs.language !== undefined && d.prefs.language !== langPick) langPick = d.prefs.language
+        lookIn(d.look)
     }
+    // The widget's own settings on every desktop (desks.py): each says its own to the helper, and takes over the shared
+    // one while that is on (device.look). A change made here goes out before anything else comes in.
+    readonly property string lookNow: {
+        const c = Plasmoid.configuration
+        return lookText({ menuLayout: c.menuLayout, font: c.font, fontWeight: c.fontWeight, addedFonts: c.addedFonts,
+                          keyboardSync: c.keyboardSync, dgpuKeyboard: c.dgpuKeyboard })
+    }
+    property string lookSent: ""         // what the helper knows of this one ("" until its first record)
+    property double lookAt: 0
+    onLookNowChanged: lookT.restart()
+    Timer { id: lookT; interval: 400; onTriggered: if (root.lookSent !== "" && root.lookSent !== root.lookNow) root.lookOut() }
+    function lookText(v) {
+        return JSON.stringify([v.menuLayout || "", v.font, v.fontWeight, Array.from(v.addedFonts || []), !!v.keyboardSync, !!v.dgpuKeyboard])
+    }
+    function lookOut() {
+        const t = lookNow, v = JSON.parse(t), x = new XMLHttpRequest()
+        lookAt = Date.now()
+        x.onreadystatechange = () => { if (x.readyState === XMLHttpRequest.DONE && x.status === 200 && root) root.lookSent = t }
+        x.open("GET", hubUrl + "/look?v=" + encodeURIComponent(JSON.stringify(
+            { menuLayout: v[0], font: v[1], fontWeight: v[2], addedFonts: v[3], keyboardSync: v[4], dgpuKeyboard: v[5] })))
+        x.send()
+    }
+    function lookIn(theirs) {
+        if (lookSent !== "" && lookSent !== lookNow || !theirs && lookSent === "") { if (Date.now() - lookAt > 3000) lookOut(); return }
+        if (!theirs || Date.now() - lookAt < 3000) return
+        const t = lookText(theirs), c = Plasmoid.configuration
+        if (t !== lookNow) {
+            console.warn("GPU Orbit: the look shared by the desktops")
+            const had = c.addedFonts || []
+            for (const f of (theirs.addedFonts || [])) if (had.indexOf(f) < 0) loadFont(f)
+            c.addedFonts = theirs.addedFonts
+            c.font = theirs.font; c.fontWeight = theirs.fontWeight
+            c.dgpuKeyboard = theirs.dgpuKeyboard
+            if (c.keyboardSync !== theirs.keyboardSync) setKeyboardSync(theirs.keyboardSync)
+            c.menuLayout = theirs.menuLayout
+        }
+        lookSent = lookNow
+        if (lookNow !== t) lookSent = t         // a setting it can't hold: said back by the timer, not in a loop
+    }
+    // GNOME's top bar: where the button is ("start", "clock", "tray", "end"); orbit-panel tells the extension
+    readonly property string topBarPlace: Plasmoid.configuration.topBarPlace || "tray"
+    function setTopBarPlace(v) { Plasmoid.configuration.topBarPlace = v }
     readonly property var langCodes: Lang.codes
     readonly property var langNames: Lang.names
     // the settings card's Font: kept in this widget's own config
@@ -124,7 +168,7 @@ PlasmoidItem {
     readonly property string ledBurnt: "ff7a00"
     function codePath(f) { return Qt.resolvedUrl("../code/" + f).toString().replace("file://", "") }
     function kbd(args) {
-        if (!Plasmoid.configuration.keyboardSync || !homeCopy) return
+        if (!Plasmoid.configuration.keyboardSync || !leads) return
         if (device && device.lights === false) return      // one fixed colour or set by firmware: nothing to animate
         // GPU_ORBIT_T0: when the panel animation started, so the keyboard runs on the same clock
         launcher.connectSource("GPU_ORBIT_T0=" + Date.now() + " setsid -f python3 '" + codePath("kbd.py") + "' " + args + " >/dev/null 2>&1")
@@ -335,41 +379,129 @@ PlasmoidItem {
     }
     Timer { interval: 3000; running: true; onTriggered: updExec.connectSource("python3 '" + root.codePath("updates.py") + "' status # boot") }
 
-    function openPowerSettings() { launcher.connectSource("setsid -f systemsettings kcm_powerdevilprofilesconfig >/dev/null 2>&1") }
+    function openPowerSettings() { launcher.connectSource("bash '" + codePath("open-power.sh") + "' # " + Date.now()) }
 
     // ---------- copies on other screens ----------
-    // A copy on another screen's panel stands in while an app is full screen on the home screen (Plasma's
-    // screen 0), like the Windows widget moving to another taskbar. Only the home copy drives the keyboard.
+    // Which copies are on show is the settings card's Position (panels.py puts them there):
+    //   ""      Manual: every one, wherever it was put
+    //   smart   one of them (Smart.js): the primary screen's, or the next screen's while a full-screen app covers it
+    //   top ... all   those in the panels at that edge, or all
+    // In Plasma's edit mode every copy shows, so it can be moved or removed.
+    // The helper names the one that leads (helper.py, copy): only it drives the keyboard. Without the helper: the home copy.
+    readonly property string copyId: Plasmoid.id > 0 ? String(Plasmoid.id).padStart(8, "0") : "x" + Math.random().toString(36).slice(2, 12)
+    readonly property string edge: ({ 3: "top", 4: "bottom", 5: "left", 6: "right" })[Plasmoid.location] || ""
+    readonly property int myScreen: Plasmoid.containment ? Plasmoid.containment.screen : 0
+    property var copies: null            // {lead, n} from the helper
+    readonly property bool leads: hubOk && copies && copies.lead ? copies.lead === copyId : homeCopy
+    readonly property int copyCount: hubOk && copies ? copies.n : 1
+    // Position's choices are about Plasma's panels: elsewhere (orbit-panel, no applet id) the one copy just shows
+    readonly property bool inPlasma: Plasmoid.id > 0
+    readonly property string panelsMode: inPlasma && hubOk && device && device.prefs && device.prefs.panels !== "manual" ? device.prefs.panels || "" : ""
+    readonly property bool smart: panelsMode.split("-")[0] === "smart"
+    // Smart's primary screen: the one picked in the settings card while it is connected, else Plasma's own (screen 0)
+    property string screenName: ""
+    readonly property string primary: {
+        const p = inPlasma && hubOk && device && device.prefs ? device.prefs.screen || "" : ""
+        return p !== "" && Array.from(Qt.application.screens).some(s => s.name === p) ? p : ""
+    }
+    onPrimaryChanged: checkFullscreen()
+    readonly property bool panelsEditing: !!(Plasmoid.containment && Plasmoid.containment.corona && Plasmoid.containment.corona.editMode)
+    onPanelsModeChanged: checkFullscreen()
+    // A copy put in or taken out by hand (Plasma's edit mode, or its menu): the choice follows what is there now
+    onPanelsEditingChanged: { checkFullscreen(); if (!panelsEditing) settleT.restart() }
+    readonly property string copiesKey: JSON.stringify((copies && copies.all) || [])
+    onCopiesKeyChanged: { checkFullscreen(); settleT.restart() }
+    Timer {
+        id: settleT; interval: 2500
+        onTriggered: if (root.inPlasma && root.leads && !root.panelsEditing && root.panelsPick === "")
+            panelExec.connectSource("python3 '" + root.codePath("panels.py") + "' settle # " + Date.now())
+    }
+    // Smart on: one copy on show. Off: all of them, where they are
+    function setSmart(on) { pickPanels(on ? "smart" : panelInfo.now || "manual") }
+    // the panels there are, for the settings card: read when it opens Position, and again after a change
+    property var panelInfo: ({})          // {edges, n}
+    property string panelsPick: ""        // chosen, not applied yet: steps in a row become one change
+    P5Support.DataSource {
+        id: panelExec
+        engine: "executable"
+        connectedSources: []
+        onNewData: (source, data) => {
+            disconnectSource(source)
+            let j = {}
+            try { j = JSON.parse(data["stdout"]) } catch (e) { j = { error: "no answer" } }
+            if (j.error) console.warn("GPU Orbit: panels: " + j.error); else root.panelInfo = j
+            if (j.mode !== undefined && root.panelsPick === "") root.hubSet("panels", j.mode)
+            if (source.indexOf(" place ") > 0 && !placeT.running) root.placePick = ""
+            if (source.indexOf(" apply ") > 0) { root.panelsPick = ""; root.panelsLeave = !!j.kept }
+        }
+    }
+    // the choice leaves out this very copy: it goes once its menu has closed and it has folded away
+    property bool panelsLeave: false
+    readonly property bool menuUp: !!(menuRef && menuRef.open)
+    onMenuUpChanged: if (!menuUp && panelsLeave) { checkFullscreen(); leaveT.restart() }
+    Timer {
+        id: leaveT; interval: 900
+        onTriggered: if (root.panelsLeave && !root.menuUp) {
+            root.panelsLeave = false
+            launcher.connectSource("setsid -f python3 '" + root.codePath("panels.py") + "' tidy >/dev/null 2>&1 # " + Date.now())
+        }
+    }
+    Timer { interval: 12000; running: root.homeCopy && Plasmoid.id > 0; onTriggered: if (root.leads && !root.menuUp) panelExec.connectSource("python3 '" + root.codePath("panels.py") + "' tidy # " + Date.now()) }
+    function readPanels() { if (inPlasma) panelExec.connectSource("python3 '" + codePath("panels.py") + "' list # " + Date.now()) }
+    // the place in the panel: Smart's one Orbit has the same on every screen (where the panel has it), else this copy's own
+    readonly property var spot: (panelInfo.spots || {})[String(Plasmoid.id)] || ({ places: [], now: "" })
+    property string placePick: ""
+    function pickPlace(k) { placePick = k; placeT.restart() }
+    Timer {
+        id: placeT; interval: 900
+        onTriggered: panelExec.connectSource("python3 '" + root.codePath("panels.py") + "' place " + root.placePick + " " + (root.smart ? "all" : Plasmoid.id) + " # " + Date.now())
+    }
+    function pickPanels(m) { panelsPick = m; panelsT.restart() }
+    Timer {
+        id: panelsT; interval: 1100
+        onTriggered: {
+            root.hubSet("panels", root.panelsPick)
+            panelExec.connectSource("python3 '" + root.codePath("panels.py") + "' apply " + root.panelsPick + " " + (Plasmoid.id > 0 ? Plasmoid.id : 0) + " # " + Date.now())
+        }
+    }
     readonly property bool homeCopy: !Plasmoid.containment || Plasmoid.containment.screen <= 0
     property bool shown: homeCopy                 // this copy is the one on show
-    property int fsVotes: 0
-    property bool fsCandidate: homeCopy
+    // folded away: hidden for Plasma too, or the panel keeps its spacing and a strip to click there
+    property bool folded: false
+    onShownChanged: if (shown) folded = false
+    Plasmoid.status: folded ? PlasmaCore.Types.HiddenStatus : PlasmaCore.Types.ActiveStatus
+    property var coveredNow: []          // the screens a full-screen window covers, once seen twice in a row
+    property string coveredNext: "[]"
+    TaskManager.VirtualDesktopInfo { id: desktops }
     TaskManager.TasksModel {
         id: tasks
-        filterByVirtualDesktop: false
+        filterByVirtualDesktop: true
+        virtualDesktop: desktops.currentDesktop
         filterByScreen: false
         filterByActivity: false
         groupMode: TaskManager.TasksModel.GroupDisabled
     }
-    function sameRect(a, b) { return a && b && Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2 }
     function checkFullscreen() {
-        const screens = Qt.application.screens.length
-        let active = false, fs = null
-        for (let i = 0; i < tasks.count; i++) {
-            const idx = tasks.index(i, 0)
-            if (!tasks.data(idx, TaskManager.AbstractTasksModel.IsActive)) continue
-            active = true
-            if (tasks.data(idx, TaskManager.AbstractTasksModel.IsFullScreen))
-                fs = tasks.data(idx, TaskManager.AbstractTasksModel.ScreenGeometry)
+        if (menuUp && shown) return          // not from under its own menu
+        const m = panelsMode, all = (copies && copies.all) || []
+        if (panelsEditing || !smart) {
+            // an edge without a copy (its panel has gone) leaves them all on show
+            shown = panelsEditing || m === "" || m === "all" || edge === m || !all.some(c => c[2] === m)
+            return
         }
-        // nothing active: Plasma's own windows are in front (this menu, the panel): keep the choice
-        if (!active) { fsVotes = 0; return }
-        const mine = Qt.rect(screenX, screenY, screenW, screenH)
-        const onMine = fs !== null && sameRect(fs, mine)
-        const want = screens < 2 ? homeCopy : homeCopy ? !onMine : (fs !== null && !onMine)
-        if (want === shown) { fsVotes = 0; return }
-        if (want !== fsCandidate) { fsCandidate = want; fsVotes = 0 }
-        if (++fsVotes >= 2) { fsVotes = 0; shown = want; console.warn("GPU Orbit: " + (want ? "showing" : "stepping aside") + " (full screen)") }
+        const T = TaskManager.AbstractTasksModel, windows = []
+        for (let i = 0; i < tasks.count; i++) {
+            const x = tasks.index(i, 0)
+            windows.push({ active: !!tasks.data(x, T.IsActive), full: !!tasks.data(x, T.IsFullScreen), min: !!tasks.data(x, T.IsMinimized), geo: tasks.data(x, T.ScreenGeometry) })
+        }
+        const screens = Array.from(Qt.application.screens).map(s => ({ name: s.name, x: s.virtualX, y: s.virtualY, width: s.width, height: s.height }))
+        const cov = Smart.covered(windows, screens, coveredNow), k = JSON.stringify(cov)
+        if (k === coveredNext && k !== JSON.stringify(coveredNow)) coveredNow = cov
+        coveredNext = k
+        const id = Smart.pick(all, screens.map(s => s.name), primary, m.slice(6), coveredNow), want = id === "" ? homeCopy : id === copyId
+        if (want === shown) return
+        shown = want
+        console.warn("GPU Orbit: " + (want ? "showing" : "stepping aside") + " (Smart, covered: " + (coveredNow.join(" ") || "none") + ")")
     }
     property real screenX: 0
     property real screenY: 0
@@ -933,7 +1065,7 @@ PlasmoidItem {
             if (muxFixTried !== key) {
                 muxFixTried = key
                 muxFixing = true
-                if (homeCopy) {                  // one copy writes; the others give it 3 s, then follow the state
+                if (leads) {                     // one copy writes; the others give it 3 s, then follow the state
                     const target = gh === "ultimate" ? 0 : 1
                     muxExec.connectSource("sh '" + codePath("muxfix.sh") + "' " + target + " # " + Date.now())
                 } else muxWaitT.restart()
@@ -1032,6 +1164,7 @@ PlasmoidItem {
             root.updCheckProg = d.check || null
             if (d.widget) root.widgetIn(d.widget)
             if (d.device) root.deviceIn(d.device)
+            if (d.copies && JSON.stringify(d.copies) !== JSON.stringify(root.copies)) root.copies = d.copies
             // the helper's /test: open or close the menu, on the dev channel only (where it opens is tested without a click)
             // (never allowed to stop the readings: an error here would end this loop)
             if (d.test && d.test.menu !== root.testSeen) {
@@ -1055,7 +1188,7 @@ PlasmoidItem {
                         ask: "Try again?", run: () => root.hubRefresh("all") })
             Qt.callLater(root.hubPoll)
         }
-        x.open("GET", hubUrl + "/poll?since=" + hubSeq)
+        x.open("GET", hubUrl + "/poll?since=" + hubSeq + "&id=" + copyId + "&screen=" + myScreen + "&edge=" + edge + "&on=" + encodeURIComponent(screenName))
         x.send()
     }
     function hubRefresh(what) {
@@ -1120,7 +1253,8 @@ PlasmoidItem {
                 if (root.shown) c.startFill()
             }
         }
-        NumberAnimation { id: appearAnim; target: c; property: "appear"; easing.type: Easing.InOutSine }
+        NumberAnimation { id: appearAnim; target: c; property: "appear"; easing.type: Easing.InOutSine
+                          onFinished: root.folded = !root.shown }
         readonly property real fullW: unitW * k + 2 * inset
         implicitWidth: fullW * appearE
         implicitHeight: thick
@@ -1532,11 +1666,12 @@ PlasmoidItem {
         Component.onCompleted: {
             console.warn("GPU Orbit: created", width, height, "k=", k, "vertical=", vertical)
             latchGlyph()
+            root.screenName = Qt.binding(() => Screen.name)
             root.screenX = Qt.binding(() => Screen.virtualX)
             root.screenY = Qt.binding(() => Screen.virtualY)
             root.screenW = Qt.binding(() => Screen.width)
             root.screenH = Qt.binding(() => Screen.height)
-            if (!root.shown) appear = 0
+            if (!root.shown) { appear = 0; root.folded = true }
             if (root.ready) { snap(); startFill() }
         }
 
@@ -1658,6 +1793,7 @@ PlasmoidItem {
         }
 
         MouseArea {
+            enabled: root.shown
             id: hit
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor

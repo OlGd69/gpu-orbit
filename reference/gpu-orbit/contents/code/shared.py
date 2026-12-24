@@ -21,9 +21,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.expanduser("~/.local/share/gpu-orbit")
 HISTORY = os.path.join(DATA, "battery-history.json")
 CURVE = os.path.join(DATA, "battery-curve.json")
-MINE = os.path.join(DATA, "shared.json")
+MINE = os.path.join(DATA, "shared.json")          # {"limitRev", "limit", "unsent", "unsentSince", "gpu", "gpuRev", "gpuGh"}
 DUAL = os.path.join(DATA, "dual-boot-linux.json")  # the installer's note: {"state": "started"|"installed", "wants": bool}
-ESP_SOCK = "/run/gpu-orbit-esp.sock"          # {"limitRev", "limit", "unsent", "unsentSince"}
+ESP_SOCK = "/run/gpu-orbit-esp.sock"
+GHELPER = os.path.expanduser("~/.config/ghelper/config.json")
 EXPORT_EVERY = 600
 
 
@@ -112,6 +113,11 @@ class Shared:
         self.esp_told, self.esp_quick, self.esp_err = None, None, ""
         self.esp_windows, self.esp_status = None, None
         self.esp_limit_rev = 0
+        self.esp_old = False
+        import gpusync
+        self.gpu = gpusync.GpuSync(self.mine, self.keep, log)
+        self.gpu_auto, self.gpu_mtime = False, None
+        self.gpu_from = time.monotonic()
 
     def keep(self):
         try:
@@ -269,6 +275,8 @@ class Shared:
             return o
         if isinstance(self.mine.get("limit"), int) and 40 <= self.mine["limit"] <= 100:
             o["limit"], o["rev"] = self.mine["limit"], int(self.mine.get("limitRev", 0))
+        if self.mine.get("gpu") in ("eco", "hybrid") and self.gpu.rev() > 0:
+            o["gpu"], o["gpuRev"] = self.mine["gpu"], self.gpu.rev()
         o["history"] = {k: int(v) for k, v in load(HISTORY, {}).items() if isinstance(v, (int, float))}
         ch = load(CURVE, {}).get("charge") or {}
         o["charge"] = {src: {p: [round(b[0], 2), int(b[1])] for p, b in (ch.get(src) or {}).items()
@@ -276,13 +284,17 @@ class Shared:
         return o
 
     def esp_due(self, now):
-        """What to write now (our object), or None. The limit and the setup's state within seconds, the rest every 30 min."""
+        """What to write now (our object), or None. The GPU mode at once (a restart may follow), the limit and the setup's
+        state within seconds, the rest every 30 min."""
         if not os.path.exists(DUAL):
             return None
         o = self.ours()
         if o == self.esp_told:
             self.esp_changed = 0.0
             return None
+        resting = self.esp_err and now - self.esp_at < 30      # it just failed: not again at once
+        if self.esp_told is not None and not resting and (o.get("gpu"), o.get("gpuRev")) != (self.esp_told.get("gpu"), self.esp_told.get("gpuRev")):
+            return o
         quick = (o.get("limit"), o.get("rev"), o.get("state"), o.get("wants"))
         if quick != self.esp_quick:
             if not self.esp_changed:
@@ -317,7 +329,11 @@ class Shared:
                 if want is not None:
                     self.esp_told, self.esp_changed = want, 0.0
                     self.esp_quick = (want.get("limit"), want.get("rev"), want.get("state"), want.get("wants"))
-                    log(f"EFI partition: told Windows (limit {want.get('limit')}, rev {want.get('rev')}, {want.get('state', 'no setup state')})")
+                    log(f"EFI partition: told Windows (limit {want.get('limit')}, rev {want.get('rev')}, GPU mode {want.get('gpu', 'none')}, "
+                        f"change {want.get('gpuRev', 0)}, {want.get('state', 'no setup state')})")
+                    if "gpu" in want and a.get("knows") != "gpu" and not self.esp_old:
+                        self.esp_old = True
+                        log("EFI partition: the root service is from an older Orbit and leaves the GPU mode out: update the package")
                 if w:
                     if not self.esp_in_use:
                         log(f"EFI partition: Windows is there ({w.get('os', '?')} {w.get('state', '')}); C: is no longer used")
@@ -329,6 +345,55 @@ class Shared:
                 self.esp_busy = False
         threading.Thread(target=go, daemon=True).start()
         return self.esp_in_use
+
+    def gpu_tick(self, state, ghelper):
+        """Every state reading (0.5 s): the GPU mode picked last, for Windows and from it (gpusync.py). state: helper.py's line."""
+        import gpusync
+        if not os.path.exists(ESP_SOCK) or not os.path.exists(DUAL):
+            return
+        p = state.split("|")
+        if len(p) < 15 or p[5] not in ("0", "1"):
+            return                                       # no MUX reading: not a laptop this can judge
+        now = time.monotonic()
+        try:
+            m = os.stat(GHELPER).st_mtime_ns
+            if m != self.gpu_mtime:
+                with open(GHELPER) as f:
+                    j = json.load(f)
+                self.gpu_auto = j.get("gpu_auto") in (1, "1", True) or str(j.get("gpu_mode")).lower() == "optimized"
+                self.gpu_mtime = m
+        except (OSError, ValueError, AttributeError):
+            return
+        sharing = load(DUAL, {}).get("wants", True) is not False
+        w = self.esp_windows or {}
+        theirs = (w["gpu"], w["gpuRev"]) if sharing and w.get("gpu") in ("eco", "hybrid") and isinstance(w.get("gpuRev"), int) else None
+        settled = self.esp_seen or bool(self.esp_err) or now - self.gpu_from > 60
+        before = (self.mine.get("gpu"), self.mine.get("gpuRev"))
+        ask = self.gpu.tick(gpusync.running(p[5], p[7], p[14] == "1"), gpusync.mode_of(p[9]), p[12] in ("eco", "1"), p[13],
+                            self.gpu_auto, ghelper, settled, theirs, now)
+        if ask:
+            threading.Thread(target=self.gpu_ask, args=(ask,), daemon=True).start()
+        due = self.esp_told is not None and sharing and (self.mine.get("gpu") or None, self.gpu.rev() if self.mine.get("gpu") else None) \
+            != (self.esp_told.get("gpu"), self.esp_told.get("gpuRev"))
+        if (before != (self.mine.get("gpu"), self.mine.get("gpuRev")) or due) and now - self.gpu_sent >= 2:
+            self.gpu_sent = now
+            self.esp_tick(now)                           # not with the next battery reading: a restart may be seconds away
+
+    gpu_sent = 0.0
+
+    def gpu_ask(self, mode):
+        """G-Helper's own menu entry for the mode, as a click in our menu."""
+        start = "GPU: Eco" if mode == "eco" else "GPU: Standard"
+        try:
+            tool = [sys.executable, os.path.join(HERE, "ghmenu.py")]
+            r = subprocess.run(tool + ["list"], capture_output=True, text=True, timeout=15)
+            it = next((i for i in json.loads(r.stdout).get("items", []) if i.get("label", "").startswith(start)), None)
+            if not it:
+                log(f"G-Helper's menu has no '{start}' yet")
+                return
+            subprocess.run(tool + ["click", str(it["id"]), it["label"]], capture_output=True, text=True, timeout=15)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log("asking G-Helper:", e)
 
     def settling(self, cur):
         """A limit taken over from Windows is landing: readings until it shows (at most 10 s) aren't ours to send."""

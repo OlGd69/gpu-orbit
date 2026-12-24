@@ -18,7 +18,8 @@ GPU Orbit: every project task in one script. Run in a normal (not admin) PowerSh
   .\orbit.ps1 watch [seconds]     print everything the helper sends (Ctrl+C to stop)
   .\orbit.ps1 log [pattern]       last lines of the helper's log, optionally only those matching
   .\orbit.ps1 release [beta]      build everything for the public repo and open its page for a new release (beta: pre-release), filled in. You
-                                  add the file and press Publish; installed copies then find it within a day
+                                  add the file and save a draft; the Linux packages go into it on Linux. Installed copies find it within a day
+                                  of being published
   .\orbit.ps1 simulate <laptop>   show another laptop on the widget until Ctrl+C: strix | scar | tuf | g14 | zenbook | z13 | radeon.
                                   Nothing of this one is read or changed meanwhile
   .\orbit.ps1 limits              what became of recent charge-limit requests (helper, G-Helper, config)
@@ -304,8 +305,10 @@ function Invoke-Release([string]$Channel) {
         $n = [version]$version
         $title = "Orbit $(if ($Channel -eq 'beta') { 'Beta ' })$($n.ToString($(if ($n.Build) { 3 } else { 2 })))$(if ($n.Revision) { " build $($n.Revision)" })"
         Start-Process "$url/releases/new?tag=v$version&target=main&title=$([Uri]::EscapeDataString($title))$(if ($Channel -eq 'beta') { '&prerelease=1' })"
-        "Add this file on the page that opened, make sure 'pre-release' is $(if ($Channel -eq 'beta') { 'on' } else { 'off' }), and press Publish:"
+        "Add this file on the page that opened, make sure 'pre-release' is $(if ($Channel -eq 'beta') { 'on' } else { 'off' }), and press Save draft, not Publish:"
         "  $exe"
+        'Then on Linux, with this same source, add its three packages to that draft. Publish it once they are there:'
+        "  linux/orbit.sh release $(if ($Channel -eq 'beta') { 'beta ' })v$version"
     } finally { Pop-Location }
 }
 

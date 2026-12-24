@@ -59,10 +59,14 @@ sealed class Engine
     public Engine(Store store, Action<JsonObject> emitJob, Action<string> kbd)
     {
         this.store = store; this.emitJob = emitJob; this.kbd = kbd;
+        GpuPicks = new GpuSync(store);
     }
 
     public GhConfig Config => cfg;
     public Store Store => store;
+    /// <summary>The GPU mode shared with Linux. FromLinux: whether its answer is in (or none will come), and its pick.</summary>
+    public GpuSync GpuPicks { get; }
+    public Func<(bool settled, GpuSync.Pick? pick)> FromLinux = () => (true, null);
 
     void Play(JsonObject job)
     {
@@ -199,6 +203,7 @@ sealed class Engine
 
         bool auto = cfg.GpuAuto || (store.Optimized && mux == 1);   // in Ultimate ours waits for the reboot
         if (HasEco) DriveOptimized(live, mux, ac);
+        if (HasEco && !Sim.On) DriveFromLinux(live, auto);
 
         // ---- our queued MUX write ----
         if (store.MuxQueued >= 0 && store.MuxQueued == mux)
@@ -380,16 +385,28 @@ sealed class Engine
         if (optTries == 3) Log.Warn("optimized: last try; if this one doesn't land, waiting for the next power change");
     }
 
+    // ---- the mode picked last on Linux, asked of G-Helper once after signing in ----
+    void DriveFromLinux(string live, bool auto)
+    {
+        var (settled, pick) = FromLinux();
+        string want = GpuPicks.Tick(live, cfg.Json == null || cfg.Unreadable ? -1 : cfg.GpuMode, auto, expectGpu != "", store.MuxQueued >= 0 || store.EcoAfterBoot,
+            settled, GHelper.Running && (DateTime.UtcNow - started).TotalSeconds >= 5, pick, Environment.TickCount64);
+        if (want == "") return;
+        GHelper.SetGpu(want == "eco" ? "eco" : "standard");
+        ExpectGpu(want);                            // "Switching" on the widget, and "failed" if the last try doesn't land either
+    }
+
     // ---- requested live switches (Eco <-> Standard take seconds): "switching" until the hardware
     //      gets there, a red "failed" sequence if it never does or G-Helper refuses ----
     string expectGpu = "";
     DateTime expectDeadline;
 
-    public void ExpectGpu(string target)
+    public void ExpectGpu(string target, bool manual = false)
     {
         lock (gate)
         {
             if (target is not ("eco" or "hybrid")) return;
+            if (manual) GpuPicks.Manual(target);
             expectGpu = target;
             // measured: Eco lands in ~1-4 s; Standard ~15 s (G-Helper restarts NVIDIA services)
             expectDeadline = DateTime.UtcNow.AddSeconds(target == "eco" ? 25 : 45);

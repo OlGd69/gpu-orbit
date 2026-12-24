@@ -88,6 +88,7 @@ static class Program
         Swap.Resume();
         Updates.Start(cts.Token);
         DualBoot.Look();
+        engine.FromLinux = () => DualBoot.Sharing(store) ? (Share.Settled, GpuSync.Theirs(Share.Linux)) : (true, null);
         Releases.Start(cts.Token);
         HelperWindow.Start();
         pipe.Start(cts.Token);
@@ -134,6 +135,7 @@ static class Program
         if (DualBoot.Quiet) return o;                           // switched off: only that
         (o["history"], o["charge"]) = battery.ForFedora();
         if (LimitSync.Ours is var (limit, rev)) { o["limit"] = limit; o["rev"] = rev; }
+        if (engine.GpuPicks.Ours is var (mode, change)) { o["gpu"] = mode; o["gpuRev"] = change; }
         return o;
     }
 
@@ -234,7 +236,7 @@ static class Program
                     engine.ManualGpu();
                     string target = arg.ToLowerInvariant();
                     string r = GHelper.SetGpu(target);
-                    if (r == "sent") engine.ExpectGpu(target == "eco" ? "eco" : "hybrid");
+                    if (r == "sent") engine.ExpectGpu(target == "eco" ? "eco" : "hybrid", manual: true);
                     else engine.ForcePublish();
                     return r;
                 }

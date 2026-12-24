@@ -42,6 +42,12 @@ install -D -m 0755 "$S/system/gpu-orbit-eco-logout.sh" "$R$LIBEXEC/gpu-orbit/gpu
 sed "s|/usr/local/lib/gpu-orbit/gpu-orbit-eco-logout.sh|$LIBEXEC/gpu-orbit/gpu-orbit-eco-logout.sh|" "$S/system/gpu-orbit-eco-logout@.service" > "$R$UNITDIR/gpu-orbit-eco-logout@.service"
 install -m 0644 "$S/system/gpu-orbit-pci-rescan.service" "$R$UNITDIR/gpu-orbit-pci-rescan.service"
 chmod 0644 "$R$UNITDIR/gpu-orbit-eco-logout@.service"
+# the display driver for Ultimate after an unfinished Eco: on from the start, does nothing in any other case
+install -D -m 0755 "$S/system/gpu-orbit-boot-display.sh" "$R$LIBEXEC/gpu-orbit/gpu-orbit-boot-display.sh"
+sed "s|/usr/local/lib/gpu-orbit/gpu-orbit-boot-display.sh|$LIBEXEC/gpu-orbit/gpu-orbit-boot-display.sh|" "$S/system/gpu-orbit-boot-display.service" > "$R$UNITDIR/gpu-orbit-boot-display.service"
+chmod 0644 "$R$UNITDIR/gpu-orbit-boot-display.service"
+install -d "$R$UNITDIR/graphical.target.wants"
+ln -s ../gpu-orbit-boot-display.service "$R$UNITDIR/graphical.target.wants/gpu-orbit-boot-display.service"
 install -d "$R/usr/share/polkit-1/rules.d"
 install -m 0644 "$S/system/50-gpu-orbit-eco-logout.rules" "$S/system/50-gpu-orbit-rescan.rules" "$R/usr/share/polkit-1/rules.d/"
 install -D -m 0644 "$S/LICENSE" "$R/usr/share/licenses/gpu-orbit/LICENSE"

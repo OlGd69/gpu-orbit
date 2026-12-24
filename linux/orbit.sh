@@ -10,6 +10,8 @@
 #                                   git push public refs/heads/public:refs/heads/main
 #   linux/orbit.sh release [beta]   build the three packages from HEAD, once the public repo has exactly its public copy, into
 #                                   a new DRAFT release there (beta: a pre-release). Nothing is published: check it, then publish.
+#                                   This is for a Linux-only update; every other release has the files for both systems:
+#   linux/orbit.sh release [beta] v0.48.0.13   the same, but into the Windows release with that tag, while it is still a draft
 #   linux/orbit.sh simulate <name>  a simulated laptop in place of this one (strix scar tuf g14 zenbook z13 radeon), or off;
 #                                   restarts the helper. While on: linux/orbit.sh sim plug usbc|adapter|battery, charge N, restart
 set -euo pipefail
@@ -53,7 +55,7 @@ stage() {
     cp "$ROOT/linux/setup/"{orbit_setup.py,strings.json,strings-linux.json} "$STAGE/setup/"
     cp "$ROOT/linux/setup/qml/"*.qml "$STAGE/setup/qml/"
     cp "$ROOT/fonts/"{GoogleSansFlex.ttf,MaterialSymbolsRounded.ttf,OFL.txt,MaterialSymbols-LICENSE.txt} "$STAGE/fonts/"
-    cp "$ROOT/reference/gpu-orbit/system/"{gpu-orbit-esp{.py,.socket,@.service},gpu-orbit-eco-logout{.sh,@.service},gpu-orbit-pci-rescan.service,50-gpu-orbit-{eco-logout,rescan}.rules} "$STAGE/system/"
+    cp "$ROOT/reference/gpu-orbit/system/"{gpu-orbit-esp{.py,.socket,@.service},gpu-orbit-eco-logout{.sh,@.service},gpu-orbit-boot-display{.sh,.service},gpu-orbit-pci-rescan.service,50-gpu-orbit-{eco-logout,rescan}.rules} "$STAGE/system/"
     cp "$ROOT/linux/packaging/"*.{desktop,svg} "$STAGE/packaging/"
     cp -a "$ROOT/linux/panel" "$STAGE/panel"
     cp -a "$ROOT/linux/gnome" "$STAGE/gnome"
@@ -149,12 +151,25 @@ public)
     echo "The public copy is ready on the branch 'public': ${new:0:7}, $(git -C "$ROOT" ls-tree -r --name-only "$new" | wc -l) files, $(git -C "$ROOT" rev-list --count "$new") commit(s)."
     echo "Push it: git push public refs/heads/public:refs/heads/main" ;;
 release)
+    BETA=""; INTO=""
+    for a in "${@:2}"; do
+        case "$a" in beta) BETA=beta ;; v[0-9]*) INTO="$a" ;; *) echo "release [beta] [v<the Windows draft's version>], not: $a"; exit 1 ;; esac
+    done
     # what people download is built from what they can read: only once the public repo has exactly this source
     git -C "$ROOT" remote | grep -qx public || { echo "There is no public repo yet: git remote add public <its address>"; exit 1; }
     URL=$(git -C "$ROOT" remote get-url public | sed -E 's#\.git$##')
     PUB=$(echo "$URL" | sed -E 's#^(git@github.com:|https://github.com/)##')
     ASKS=$(sed -n 's/^REPO = "\(.*\)"/\1/p' "$ROOT/reference/gpu-orbit/contents/code/releases.py")
     [ "$PUB" = "$ASKS" ] || { echo "Orbit looks for new versions in $ASKS (releases.py), not in $PUB."; exit 1; }
+    if [ -n "$INTO" ]; then
+        # both updaters read a shared release: Windows by its tag (v...), Linux by the names of the files
+        IS=$(gh release view "$INTO" -R "$PUB" --json isDraft,isPrerelease,assets \
+            -q '"\(.isDraft) \(.isPrerelease) \([.assets[].name] | index("OrbitSetup.exe") != null)"') || { echo "There is no release $INTO in $PUB."; exit 1; }
+        read -r DRAFT PRE WIN <<< "$IS"
+        [ "$DRAFT" = true ] || { echo "$INTO is published already: files are only added to a draft."; exit 1; }
+        [ "$WIN" = true ] || { echo "$INTO has no OrbitSetup.exe."; exit 1; }
+        [ "$PRE" = "$([ -n "$BETA" ] && echo true || echo false)" ] || { echo "$INTO and these packages have to be both beta or both not (pre-release: $PRE)."; exit 1; }
+    fi
     # the packages regenerate the translations: they have to come out as committed, or what ships isn't what is public
     "$0" strings >/dev/null
     [ -z "$(git -C "$ROOT" status --porcelain)" ] || { git -C "$ROOT" status --short; echo "Making the translations changed these: commit them, then linux/orbit.sh public."; exit 1; }
@@ -162,12 +177,16 @@ release)
     git -C "$ROOT" fetch -q public
     [ "$(git -C "$ROOT" rev-parse 'public/main^{tree}')" = "$tree" ] || { echo "The public repo doesn't have this source: linux/orbit.sh public, then push it."; exit 1; }
     PUBC=$(git -C "$ROOT" rev-parse public/main)
-    BETA="${2:-}"
     rm -f "$ROOT/linux/dist/"*.rpm "$ROOT/linux/dist/"*.deb "$ROOT/linux/dist/"*.pkg.tar.zst
     "$0" rpm $BETA >/dev/null; "$0" deb $BETA >/dev/null; "$0" arch $BETA >/dev/null
     RPM=$(ls "$ROOT/linux/dist/"gpu-orbit-*.noarch.rpm | head -1)
     DEB=$(ls "$ROOT/linux/dist/"gpu-orbit_*_all.deb | head -1)
     PKG=$(ls "$ROOT/linux/dist/"gpu-orbit-*-any.pkg.tar.zst | head -1)
+    if [ -n "$INTO" ]; then
+        gh release upload "$INTO" "$RPM" "$DEB" "$PKG" -R "$PUB"
+        echo "Added to the draft $INTO in $PUB: $(basename "$RPM"), $(basename "$DEB"), $(basename "$PKG"). Publish it when it's right."
+        exit 0
+    fi
     TAG="plasma-$VER-$BUILD${BETA:+-beta}"
     NOTE="GPU Orbit for Linux $VER build $BUILD${BETA:+ (beta)}, from commit ${PUBC:0:7}. Fedora: sudo dnf install ./$(basename "$RPM"). Debian 13 or Ubuntu 26.04 and later: sudo apt install ./$(basename "$DEB"). Arch: sudo pacman -U $(basename "$PKG"). Then open Orbit Setup."
     gh release create "$TAG" "$RPM" "$DEB" "$PKG" -R "$PUB" --draft ${BETA:+--prerelease} --target "$PUBC" \

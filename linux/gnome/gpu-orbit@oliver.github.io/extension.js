@@ -81,6 +81,7 @@ class Orbit extends PanelMenu.Button {
         let s;
         try { s = JSON.parse(json); } catch (e) { return; }
         this._state = s;
+        this._move(s.place);
         this.opacity = s.ok ? 255 : 128;
         if (this._label.text !== s.name) {
             this._label.ease({opacity: 0, duration: 220, mode: Clutter.AnimationMode.EASE_IN_CUBIC,
@@ -96,6 +97,16 @@ class Orbit extends PanelMenu.Button {
                     hollow: s.mode === 'hybrid' && !s.awake ? 1 : 0};
         this._t0 = GLib.get_monotonic_time();
         if (!this._tick) this._tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._step());
+    }
+
+    // where in the top bar (the settings card's Position): after Activities, before the clock, before or after the icons
+    _move(place) {
+        const p = Main.panel, box = {start: p._leftBox, clock: p._centerBox, tray: p._rightBox, end: p._rightBox}[place];
+        if (!box || place === this._place) return;
+        this._place = place;
+        this.container.get_parent()?.remove_child(this.container);
+        const n = box.get_n_children();
+        box.insert_child_at_index(this.container, place === 'start' ? Math.min(1, n) : place === 'end' ? n : 0);
     }
 
     _step() {

@@ -33,7 +33,7 @@ Window {
     function fmt(s, a) { return s.replace("{0}", a === undefined ? "" : a) }
 
     // ---------------- state
-    property var pageNames: setup.removing ? ["remove"] : onlyPage === "dual" ? ["dual", "act"]
+    property var pageNames: setup.removing ? ["remove"] : onlyPage === "dual" ? ["dual", "act"] : onlyPage === "here" ? ["here"]
                             : (setup.dual.windows ? ["welcome", "tour", "perm", "dual", "act"] : ["welcome", "tour", "perm", "act"])
     property int page: -1
     property string phase: ""            // "" | busy | done | failed
@@ -48,6 +48,7 @@ Window {
     property int placeN: 0
     function placesOf(p) {
         if (!p) return []
+        if (p.places) return p.places           // GNOME's top bar
         const r = ["start"]
         if (p.spacers > 0 || !p.stretch) r.push("middle")
         if (p.tray) r.push("tray")
@@ -56,7 +57,7 @@ Window {
         return r
     }
     function likeliestPlace(p) {
-        if (!p) return "tray"
+        if (!p || p.places) return "tray"
         return p.spacers >= 2 ? "middle" : p.tray ? "tray" : "end"
     }
     function placeName(k) {
@@ -71,6 +72,7 @@ Window {
             win.panelsSeen = true
             win.placeN = Math.max(0, win.places.indexOf(win.likeliestPlace(setup.panels[win.panelN])))
             if (cur === "perm") { panelRow.enter(1, 0); placeRow.enter(1, 45) }
+            if (arriving) { herePanel.enter(1, 0); herePlace.enter(1, 45) }
         }
     }
     property bool panelsSeen: setup.panels.length > 0
@@ -82,17 +84,18 @@ Window {
     property bool linuxToo: setup.dual.wants === true || onlyPage === "dual"
     property bool shutDown: false            // BitLocker: you say Windows was fully shut down (its drive can't be checked)
     property bool connected: setup.dual.mine === "installed" && setup.dual.other === "installed"
-    property bool desktopOk: setup.desktopKind === "plasma" || setup.demo !== ""
+    property bool same: true                 // the first-login page: the same menu as on the other desktop
+    readonly property bool arriving: cur === "here"
     property string bigText: ""
     property string smallText: ""
     property var partState: ({})
     property int landed: 0
     readonly property string cur: page >= 0 ? pageNames[page] : ""
     readonly property bool finishing: cur === "dual" && setup.dual.other !== "" && setup.dual.mine === "" && !connected
-    readonly property bool wordy: cur === "act" || cur === "remove" || finishing
-    readonly property bool canAct: setup.asus && desktopOk
+    readonly property bool wordy: cur === "act" || cur === "remove" || finishing || arriving
+    readonly property bool canAct: setup.asus
 
-    function pageItem(n) { return { welcome: welcome, tour: tourPage, perm: perm, dual: dualPage, act: act, remove: removePage }[n] }
+    function pageItem(n) { return { welcome: welcome, tour: tourPage, perm: perm, dual: dualPage, here: herePage, act: act, remove: removePage }[n] }
 
     function go(to) {
         const dir = to > page ? 1 : -1, from = page
@@ -120,13 +123,29 @@ Window {
     function next() {
         if (leaving || phase === "busy") return
         if (finishing) { connect(); return }
+        if (arriving) {
+            setup.arrive({ panel: setup.panels.length ? setup.panels[panelN].id : -1, place: places[placeN] || "tray",
+                           sync: same, from: setup.here.from, asked: setup.here.from !== "" })
+            phase = "done"; leave(); return
+        }
         if (cur !== "act" && cur !== "remove") { go(page + 1); return }
         if (phase === "done") leave()
         else doAct()
     }
     function back() { if (page > 0 && phase === "" && !leaving) go(page - 1) }
-    function sideways(on) {
+    // the pill with arrows under the pointer, if there is one on this page
+    function pointedAt(it) {
+        if (!it.visible || !it.enabled || it.opacity < 0.5) return null
+        if (it.sideStep && it.pointed) return it
+        for (let i = it.children.length - 1; i >= 0; i--) { const r = pointedAt(it.children[i]); if (r) return r }
+        return null
+    }
+    // Over a pill with arrows, sideways is that pill's own (as in the menu); anywhere else it turns the page. A swipe
+    // stops at the pill's last choice; a key goes on to the page, so a pointer left lying there doesn't hold it up.
+    function sideways(on, swipe) {
         if (leaving || phase !== "" || page < 0) return
+        const over = pointedAt(pageItem(cur)), did = over ? over.sideStep(on ? 1 : -1) : ""
+        if (did === "stepped" || did === "busy" || (did === "end" && swipe)) return
         if (on && page + 1 < pageNames.length && !finishing) go(page + 1)
         else if (!on && page > 0) go(page - 1)
         else { const p = pageItem(cur); for (let i = 0; i < p.children.length; i++) if (p.children[i].nudge) p.children[i].nudge(on) }
@@ -170,7 +189,7 @@ Window {
     // ---------------- installing
     function lookAgain() {
         bigText = ""
-        smallText = !setup.asus ? tr("err.asus") : !desktopOk ? tr("l.err.desktop")
+        smallText = !setup.asus ? tr("err.asus")
                   : setup.parts.some(p => p.state === "get") ? tr("working") : tr("ready")
         partState = ({})
     }
@@ -346,6 +365,27 @@ Window {
                     FitText { width: inner; height: 60; size: 12; color: cSub; wrapMode: Text.WordWrap; text: tr("privacy") } }
             }
 
+            // ======== the first login to another desktop (--only here): where Orbit goes on it, and the same menu or its own
+            Item {
+                id: herePage; anchors.fill: parent; visible: false
+                readonly property bool places: setup.panels.length > 0
+                Moving { x: pad; y: 40; width: inner; height: 56
+                    FitText { width: inner - 70; x: 70; size: 44; weightValue: Font.Medium; color: "white"; text: fmt(tr("l.here"), setup.here.name) } }
+                Moving { x: win.cardW - pad - (inner - 62); y: 98; width: inner - 62; height: 58
+                    FitText { width: parent.width; height: 58; size: 13; color: cSub; wrapMode: Text.WordWrap
+                              text: tr(herePage.places ? "l.here.sub" : "l.here.tray") } }
+                Moving { id: herePanel; x: pad; y: 166; width: inner; height: 56; visible: herePage.places
+                    Chooser { width: inner; label: tr("l.panel"); icons: win.icons; cText: win.cText; cSub: win.cSub
+                              names: { setup.lang; return setup.panels.map(p => panelName(p)) }
+                              index: panelN; onPicked: (n) => panelN = n } }
+                Moving { id: herePlace; x: pad; y: 228; width: inner; height: 56; visible: herePage.places
+                    Chooser { width: inner; label: tr("l.place"); icons: win.icons; cText: win.cText; cSub: win.cSub
+                              names: { setup.lang; return places.map(k => placeName(k)) }
+                              index: placeN; onPicked: (n) => placeN = n } }
+                Moving { x: pad; y: herePage.places ? 292 : 166; width: inner; height: 66; visible: setup.here.from !== ""
+                    SwitchRow { inner: win.inner; name: tr("l.same"); how: tr("l.same.d"); on: same; onToggled: (v) => same = v } }
+            }
+
             // ======== 3. Dual boot (only when Windows is on this laptop)
             Item {
                 id: dualPage; anchors.fill: parent; visible: false
@@ -479,10 +519,10 @@ Window {
             Behavior on x { NumberAnimation { duration: 620; easing.type: Easing.OutQuint } }
             Behavior on y { NumberAnimation { duration: 620; easing.type: Easing.OutQuint } }
             rest: cOn; over: cOnOver
-            enabled: win.phase !== "busy" && (!wordy || win.phase !== "" || setup.removing || canAct || finishing)
+            enabled: win.phase !== "busy" && (!wordy || win.phase !== "" || setup.removing || canAct || finishing || arriving)
             opacity: win.phase === "busy" || (langOpen && cur === "welcome") ? 0 : enabled ? 1 : 0.35
             Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-            readonly property string word: !wordy ? tr("next") : tr(finishing ? "db.finish" : win.phase === "done" ? "finish"
+            readonly property string word: !wordy ? tr("next") : tr(finishing ? "db.finish" : arriving ? "finish" : win.phase === "done" ? "finish"
                                           : win.phase === "failed" ? "again" : setup.removing ? "remove.b" : "install")
             says: word
             onClicked: next()
@@ -504,7 +544,7 @@ Window {
                 const by = e.pixelDelta.x !== 0 ? -e.pixelDelta.x * 4 : -e.angleDelta.x
                 if (now - at > 220 || (Math.sign(by) !== Math.sign(tilt) && !tilted)) { tilt = 0; tilted = false }
                 at = now; tilt += by
-                if (!tilted && Math.abs(tilt) >= 60) { tilted = true; if (!langOpen) sideways(tilt > 0) }
+                if (!tilted && Math.abs(tilt) >= 60) { tilted = true; if (!langOpen) sideways(tilt > 0, true) }
             }
         }
     }
@@ -546,5 +586,6 @@ Window {
         requestActivate()       // started from the panel: ask for the keyboard, so the arrow keys work at once
         placeN = Math.max(0, places.indexOf(likeliestPlace(setup.panels[panelN])))
         go(Math.max(0, pageNames.indexOf(startPage)))
+        if (arriving) setup.seen()          // shown once, whether it is answered or closed
     }
 }

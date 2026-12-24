@@ -295,16 +295,19 @@ partial class Setup : Window
     void Back() { if (page > 0 && state == "" && !leaving) Go(page - 1); }
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Key is Key.Left or Key.Right) { if (!open) Sideways(e.Key == Key.Right); e.Handled = true; }
+        if (e.Key is Key.Left or Key.Right) { if (!open) Sideways(e.Key == Key.Right, false); e.Handled = true; }
         else if (e.Key == Key.Escape) { if (open) OpenLanguages(false); else Leave(); }
         else if (e.Key == Key.Back || e.Key == Key.BrowserBack) Back();
     }
 
     // ---- sideways: arrow keys, two fingers on the touchpad, a tilting wheel ----
-    /// <summary>A page on or back. Not what needs a click on purpose: installing, or Windows' approval. There the page only gives way a little.</summary>
-    void Sideways(bool on)
+    /// <summary>A page on or back. Not what needs a click on purpose: installing, or Windows' approval. There the page only gives way a little.
+    /// Over a pill with arrows it is that pill's own, as in the menu. A swipe stops at the pill's last choice; a key goes on to the page, so
+    /// a pointer left lying there doesn't hold it up.</summary>
+    void Sideways(bool on, bool swipe)
     {
         if (leaving || state != "" || page < 0) return;
+        if (page == 1 && (gpu.IsMouseOver ? gpu : profile.IsMouseOver ? profile : null) is BigPill over && (over.Sideways(on ? 1 : -1) || swipe)) return;
         if (on && page + 1 < pages.Count && !Gated && next.IsEnabled) Go(page + 1);
         else if (!on && page > 0 && next.IsEnabled) Go(page - 1);
         else
@@ -321,7 +324,7 @@ partial class Setup : Window
         if (now - tiltAt > 220 || Math.Sign(by) != Math.Sign(tilt) && !tilted) { tilt = 0; tilted = false; }
         tiltAt = now;
         tilt += by;
-        if (!tilted && Math.Abs(tilt) >= 60) { tilted = true; if (!open) Sideways(tilt > 0); }
+        if (!tilted && Math.Abs(tilt) >= 60) { tilted = true; if (!open) Sideways(tilt > 0, true); }
         return IntPtr.Zero;
     }
 

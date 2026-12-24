@@ -52,12 +52,13 @@ The plasmoid's source is `reference/gpu-orbit/`. To install it by hand: `zip` it
 
 `linux/orbit.sh rpm`, `deb` and `arch` build the packages into `linux/dist/` (the .deb and Arch ones in rootless podman
 containers, so no root and nothing installed here); `linux/orbit.sh release` builds all three from a commit and attaches
-them to a **draft** GitHub release. Every package puts the same files in place and turns nothing on: Orbit Setup does
+them to a **draft** GitHub release. A release has the files for both systems unless only Linux changed: save the Windows
+release as a draft, then `linux/orbit.sh release [beta] v<its version>` adds the Linux packages to it. Every package puts the same files in place and turns nothing on: Orbit Setup does
 that for each user.
 
 | System | Package | Tested (in a container: install, open Setup, remove) |
 |---|---|---|
-| Fedora 45 | `gpu-orbit-VER-BUILD.fc45.noarch.rpm` | yes, and on a real laptop |
+| Fedora 45 | `gpu-orbit-VER-BUILD.fc45.noarch.rpm` | yes, and on a real laptop (Plasma and GNOME) |
 | Bazzite, Kinoite, other Fedora Atomic | the same .rpm, through `rpm-ostree install ./gpu-orbit-*.rpm`, then reboot (Orbit doesn't update itself there) | not yet |
 | openSUSE | the same .rpm (needs `python3-pyside6`) | not yet |
 | Debian 13, Ubuntu 26.04+ | `gpu-orbit_VER-BUILD_all.deb` | Debian 13, Ubuntu 26.10 |
@@ -69,3 +70,6 @@ icon (`orbit-panel tray`). All three open the same menu.
 
 Limits outside Fedora: the Updates tile counts only Flatpaks (system updates are dnf's), and Orbit updates itself from
 GitHub releases with apt or pacman as it does with dnf. Nothing is published to COPR, OBS or the AUR.
+
+`gpu-orbit-boot-display.service` is on in every package. It loads NVIDIA's display driver before the login screen when the laptop starts in
+Ultimate while an Eco picked earlier still blocks that driver, and does nothing in any other case.
