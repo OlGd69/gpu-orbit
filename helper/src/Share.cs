@@ -18,8 +18,8 @@ static class Share
     public const string TaskSwitch = "--share-task", TaskName = "GPU Orbit Shared Files";
     // replaced in tests
     public static string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GPU Orbit");
-    public static Func<bool> Run = () => WidgetUpdate.Schtasks("/run", TaskName);
-    public static int AnswerMs = 20_000, SoonMs = 5_000, LaterMs = 30 * 60_000;
+    public static Func<bool> Run = () => Start(TaskName) || WidgetUpdate.Schtasks("/run", TaskName);
+    public static int AnswerMs = 20_000, SoonMs = 5_000, AgainMs = 10_000, LaterMs = 30 * 60_000;
 
     static string AskFile => Path.Combine(Log.Dir, "share.json");
     static string AnswerFile => Path.Combine(Home, "shared.json");
@@ -38,29 +38,49 @@ static class Share
     static volatile bool answered;
     static volatile bool busy, arrived;
     static bool asked;
-    static string told = "", soon = "";
+    static string told = "", soon = "", mode = "";
     static long changedAt = -1, toldAt;
+    static volatile bool failed;                                             // the last one didn't get there: again soon
+    static volatile ManualResetEventSlim? hurry;
+    static long hurryAt;
 
     /// <summary>The first exchange is over, or there is none to wait for.</summary>
     public static bool Settled => !There || asked && !busy;
 
-    /// <summary>Every 2 s. True once after each answer: Linux's part is new.</summary>
+    /// <summary>Windows is about to restart: what isn't there yet goes now, without the usual waits. Tick does it, on its own thread, so not to be called
+    /// from there. False: not done within ms.</summary>
+    public static bool Hurry(int ms)
+    {
+        if (!There) return true;
+        var e = new ManualResetEventSlim();
+        hurryAt = Environment.TickCount64;
+        hurry = e;
+        bool ok = e.Wait(ms);
+        hurry = null;
+        return ok && !failed;
+    }
+
+    /// <summary>Every 2 s, and at every poll (0.5 s) while Hurrying or when the GPU mode was picked. True once after each answer: Linux's part is new.</summary>
+    public static bool Hurrying => hurry != null;
     public static bool Tick(Func<JsonObject> ours)
     {
         if (busy || !There) return false;
         if (arrived) { arrived = false; return true; }
         var o = ours();
         long now = Environment.TickCount64;
-        string all = o.ToJsonString(), quick = $"{o["limit"]} {o["rev"]} {o["state"]} {o["wants"]} {o["orbit"]} {o["gpu"]} {o["gpuRev"]}";
+        string all = o.ToJsonString(), quick = $"{o["limit"]} {o["rev"]} {o["state"]} {o["wants"]} {o["orbit"]}", gpu = $"{o["gpu"]} {o["gpuRev"]}";
         if (asked)
         {
+            bool same = quick == soon && gpu == mode && !failed;             // but for the battery's history and speeds, which can wait
+            if (same || failed && toldAt > hurryAt) hurry?.Set();                // tried once more and it can't: Windows isn't kept waiting
             if (all == told) { changedAt = -1; return false; }
             if (changedAt < 0) changedAt = now;
-            // the limit soon, as the PC may be restarted next; the battery's history and speeds can wait
-            if (now - changedAt < SoonMs || quick == soon && now - toldAt < LaterMs) return false;
+            if (hurry != null) { if (same) return false; }
+            else if (failed) { if (now - toldAt < AgainMs) return false; }
+            else if (gpu == mode && (now - changedAt < SoonMs || same && now - toldAt < LaterMs)) return false;      // the GPU mode at once: a restart into Linux may be next
         }
         busy = asked = true;
-        told = all; soon = quick; toldAt = now; changedAt = -1;
+        told = all; soon = quick; mode = gpu; toldAt = now; changedAt = -1;
         new Thread(() => { try { Exchange(o); } finally { busy = false; } }) { IsBackground = true, Name = "share" }.Start();
         return false;
     }
@@ -72,12 +92,13 @@ static class Share
             string id = Guid.NewGuid().ToString("N");
             File.WriteAllText(AskFile + ".tmp", new JsonObject { ["ask"] = id, ["windows"] = ours }.ToJsonString());
             File.Move(AskFile + ".tmp", AskFile, true);
-            told = "";                                                       // until it is there: again with the next change, or in half an hour
+            told = "";                                                       // until it is there
+            failed = true;
             if (!Run()) { Log.Warn("share: the task didn't start"); return; }
             for (long until = Environment.TickCount64 + AnswerMs; Environment.TickCount64 < until; Thread.Sleep(150))
             {
                 if (Read(AnswerFile) is not { } a || Text(a, "ask") != id) continue;
-                if (Text(a, "error") is var e && e != "") Log.Warn("share: " + e); else told = ours.ToJsonString();
+                if (Text(a, "error") is var e && e != "") Log.Warn("share: " + e); else { told = ours.ToJsonString(); failed = false; }
                 linux = a["linux"] is JsonObject l ? (JsonObject)JsonNode.Parse(Clean(l).ToJsonString())! : null;     // parsed: its numbers read as any kind
                 arrived = answered = true;
                 if (Text(a, "knows") != Knows && !old) { old = true; Log.Warn("share: the task is from an older Orbit and leaves the GPU mode out: run the setup again, or orbit.ps1 share on"); }
@@ -87,6 +108,19 @@ static class Share
             Log.Warn("share: no answer from the task");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("share: " + e.Message); }
+    }
+
+    /// <summary>Asks Windows' task scheduler directly: while Windows is shutting down a new schtasks.exe no longer starts.</summary>
+    public static bool Start(string task)
+    {
+        try
+        {
+            dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service")!)!;
+            s.Connect();
+            s.GetFolder("\\").GetTask(task).Run(null);
+            return true;
+        }
+        catch (Exception e) { Log.Info($"share: the task scheduler said: {e.Message.Trim()}"); return false; }
     }
 
     static JsonObject? Read(string file)
@@ -170,5 +204,5 @@ static class Share
         return o;
     }
 
-    public static void Restarted() { before = null; answered = asked = busy = arrived = false; linux = null; told = soon = ""; changedAt = -1; }      // for tests
+    public static void Restarted() { before = null; answered = asked = busy = arrived = failed = false; linux = null; told = soon = mode = ""; changedAt = -1; }      // for tests
 }

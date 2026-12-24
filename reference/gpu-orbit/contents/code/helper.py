@@ -280,6 +280,7 @@ def poller():
                     if not sim.name():
                         try:
                             share.gpu_tick(v, v.split("|")[17] == "1")
+                            v += "|" + ("quiet" if share.gpu_quiet else "")
                         except Exception as e:
                             log("sharing the GPU mode failed:", repr(e))
                     # a running update check's progress (updates.py writes it; gone when it's done)

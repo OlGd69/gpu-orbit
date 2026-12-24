@@ -246,13 +246,13 @@ class Shared:
     # A root service writes EFI/Orbit/linux.json and reads windows.json (system/gpu-orbit-esp.py, through
     # /run/gpu-orbit-esp.sock). Until the installer has begun dual boot setup (DUAL, its note) we only read:
     # nothing is written to the EFI partition before that. Once Windows answers there, C: is no longer used.
-    def esp_ask(self, linux=None):
+    def esp_ask(self, linux=None, wait=20):
         """One request; the answer dict, or {"error": ...}. Called in a thread: never holds up the poller."""
         import socket
         req = {} if linux is None else {"linux": linux}
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-                c.settimeout(20)
+                c.settimeout(wait)
                 c.connect(ESP_SOCK)
                 c.sendall((json.dumps(req, separators=(",", ":")) + "\n").encode())
                 raw = b""
@@ -349,6 +349,7 @@ class Shared:
     def gpu_tick(self, state, ghelper):
         """Every state reading (0.5 s): the GPU mode picked last, for Windows and from it (gpusync.py). state: helper.py's line."""
         import gpusync
+        self.gpu_quiet = False
         if not os.path.exists(ESP_SOCK) or not os.path.exists(DUAL):
             return
         p = state.split("|")
@@ -371,6 +372,7 @@ class Shared:
         before = (self.mine.get("gpu"), self.mine.get("gpuRev"))
         ask = self.gpu.tick(gpusync.running(p[5], p[7], p[14] == "1"), gpusync.mode_of(p[9]), p[12] in ("eco", "1"), p[13],
                             self.gpu_auto, ghelper, settled, theirs, now)
+        self.gpu_quiet = self.gpu.quiet
         if ask:
             threading.Thread(target=self.gpu_ask, args=(ask,), daemon=True).start()
         due = self.esp_told is not None and sharing and (self.mine.get("gpu") or None, self.gpu.rev() if self.mine.get("gpu") else None) \
@@ -380,6 +382,7 @@ class Shared:
             self.esp_tick(now)                           # not with the next battery reading: a restart may be seconds away
 
     gpu_sent = 0.0
+    gpu_quiet = False              # said to the widget with the state: no word about G-Helper's scheduled Eco for now
 
     def gpu_ask(self, mode):
         """G-Helper's own menu entry for the mode, as a click in our menu."""

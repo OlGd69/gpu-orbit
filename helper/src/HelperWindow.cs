@@ -13,7 +13,7 @@ namespace GpuOrbit;
 /// </summary>
 static unsafe class HelperWindow
 {
-    const uint WM_ENDSESSION = 0x0016, LOGOFF = 0x80000000, CLOSEAPP = 1, WM_INPUT = 0x00FF, WM_APP = 0x8000, WM_PAD = WM_APP + 1, WM_NOTICE = WM_APP + 2, WM_TRAY = WM_APP + 3;
+    const uint WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, LOGOFF = 0x80000000, CLOSEAPP = 1, WM_INPUT = 0x00FF, WM_APP = 0x8000, WM_PAD = WM_APP + 1, WM_NOTICE = WM_APP + 2, WM_TRAY = WM_APP + 3;
     const int NIN_BALLOONHIDE = 0x403, NIN_BALLOONTIMEOUT = 0x404, NIN_BALLOONUSERCLICK = 0x405;
 
     static IntPtr hwnd;
@@ -24,6 +24,7 @@ static unsafe class HelperWindow
     static DateTime padUntil;
 
     public static Action? SessionEnding;        // restart or shutdown, for certain (not a sign-out)
+    public static Action? Asked;                // Windows asks whether it may restart or shut down. It gives up on us after 5 s
     public static Action<bool>? Swiped;         // true: right
 
     public static void Start()
@@ -65,6 +66,9 @@ static unsafe class HelperWindow
         {
             switch (msg)
             {
+                case WM_QUERYENDSESSION:
+                    if (((uint)(l.ToInt64() & 0xFFFFFFFF) & (LOGOFF | CLOSEAPP)) == 0) Asked?.Invoke();
+                    return 1;
                 case WM_ENDSESSION:
                     uint how = (uint)(l.ToInt64() & 0xFFFFFFFF);
                     Log.Info($"end of session: sure={w != 0} flags={how:x}");

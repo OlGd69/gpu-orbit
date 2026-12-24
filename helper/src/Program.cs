@@ -66,6 +66,7 @@ static class Program
         AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
         HelperWindow.Swiped = right => pipe.Broadcast(new JsonObject { ["t"] = "swipe", ["dir"] = right ? 1 : -1 });
         pipe.Dropped = () => { if (pipe.ClientCount == 0) HelperWindow.Pad(false); };
+        HelperWindow.Asked = () => TellLinuxNow("Windows is about to end");
         HelperWindow.SessionEnding = () =>
         {
             string r = engine.CommitMux("Windows is ending");
@@ -96,6 +97,7 @@ static class Program
         Log.Info($"dGPU instance: {DGpu.Id ?? "(not found yet)"}");
         var next = DateTime.UtcNow;
         long tick = 0;
+        GpuSync.Pick? sent = null;
         while (!cts.IsCancellationRequested)
         {
             engine.Poll();
@@ -115,6 +117,12 @@ static class Program
                 catch (Exception e) { Log.Warn("battery: " + e.Message); }
                 // from 15 s on: at sign-in G-Helper is still starting
                 if (!Sim.On) try { WidgetUpdate.Tick(); } catch (Exception e) { Log.Warn("widget update: " + e.Message); }
+            }
+            // not only every 2 s after a GPU mode was picked: a restart may be seconds away
+            var picked = engine.GpuPicks.Ours;
+            if (tick % 4 == 1 || picked != sent || Share.Hurrying)
+            {
+                sent = picked;
                 if (tick > 8 && (DualBoot.Sharing(store) || DualBoot.Quiet) && !Sim.On) try { if (Share.Tick(ForLinux)) { battery.FromFedora(); DualBoot.Look(); } } catch (Exception e) { Log.Warn("share: " + e.Message); }
                 if (tick > 30 && DualBoot.Sharing(store) && !Sim.On && Share.Settled) LimitSync.Tick(GhSetting.Read("charge_limit"), ChargeLimit.Applying >= 0 || GhSetting.Busy || store.OnceRestore > 0);
             }
@@ -126,6 +134,14 @@ static class Program
         keyboard.Stop();
         Log.Info("stopping");
         return 0;
+    }
+
+    static void TellLinuxNow(string why)
+    {
+        if (Sim.On || !(DualBoot.Sharing(ChargeLimit.Store) || DualBoot.Quiet)) return;
+        long from = Environment.TickCount64;
+        if (!Share.Hurry(3500)) Log.Warn($"share: {why}, and Linux couldn't be told everything");
+        else if (Environment.TickCount64 - from > 700) Log.Info($"share: {why}: Linux was told first");
     }
 
     static JsonObject ForLinux()
@@ -331,6 +347,7 @@ static class Program
                     string cr = queued ? engine.BeginRestart() : "";
                     if (cr != "") { Log.Warn("reboot: " + cr); engine.Poll(); return cr; }
                     if (Sim.On) { Sim.Restart(); return "simulated: restarting"; }
+                    TellLinuxNow("restart from the menu");
                     try
                     {
                         using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 0")

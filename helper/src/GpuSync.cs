@@ -13,7 +13,7 @@ namespace GpuOrbit;
 sealed class GpuSync
 {
     public readonly record struct Pick(string Mode, int Rev);
-    public const int SteadyMs = 3_000, AgainMs = 10_000, Tries = 3;
+    public const int SteadyMs = 3_000, AskedMs = 1_000, AgainMs = 10_000, Tries = 3;
 
     readonly Store store;
     public GpuSync(Store store) => this.store = store;
@@ -57,7 +57,7 @@ sealed class GpuSync
 
         // the dGPU also disappears for a moment when its driver restarts: G-Helper has to say the same
         if (live != last) { last = live; since = now; }
-        bool steady = now - since >= SteadyMs && cfg == (live == "eco" ? 0 : 1);
+        bool steady = now - since >= (asked == live ? AskedMs : SteadyMs) && cfg == (live == "eco" ? 0 : 1);
 
         if (taking != "")
         {

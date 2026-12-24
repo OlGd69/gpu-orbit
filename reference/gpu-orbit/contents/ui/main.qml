@@ -1037,7 +1037,12 @@ PlasmoidItem {
         // must hold for 4 s before it plays, unless G-Helper has scheduled Eco (that's certain). One seen on
         // a copy's first reading is taken on silently once it holds.
         const before = ready ? pending : ""
-        if (!blocked && next !== before && (next === "eco" || before === "eco") && !(next === "eco" && schedEco)) {
+        if (next === "eco" && p.length > 21 && p[21].trim() === "quiet") {
+            // Windows' Hybrid is newer than this Eco, or may be (gpusync.py): not announced, so not cancelled either.
+            // If it stays after all, it is taken on silently, like one from a first reading
+            if (!ready) { nextCand = next; nextCandAt = now; nextCandSilent = true }
+            next = before
+        } else if (!blocked && next !== before && (next === "eco" || before === "eco") && !(next === "eco" && schedEco)) {
             if (nextCand !== next) { nextCand = next; nextCandAt = now; nextCandSilent = !ready }
             if (now - nextCandAt < 4000) next = before
         } else if (next === before) nextCand = "-"

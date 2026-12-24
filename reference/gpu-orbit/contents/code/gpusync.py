@@ -27,6 +27,17 @@ def running(mux, dgpu_disable, nvidia_there):
     return "eco" if dgpu_disable == "1" or not nvidia_there else "hybrid"
 
 
+def to_save(mine, theirs, gh, auto, live):
+    """Before G-Helper starts (ghpick.py): what its saved mode should say instead, "eco" or "standard", or "" to leave it. Only what
+    is running already, and only when that is Windows' newer pick and nothing was picked here since."""
+    if auto or live not in ("eco", "hybrid") or gh not in ("eco", "hybrid") or gh == live or not theirs:
+        return ""
+    r = mine.get("gpuRev", 0)
+    if theirs[0] != live or theirs[1] <= (r if isinstance(r, int) and not isinstance(r, bool) else 0) or mine.get("gpuGh") not in (None, "", gh):
+        return ""
+    return "eco" if live == "eco" else "standard"
+
+
 class GpuSync:
     def __init__(self, mine, keep, log=print):
         self.mine, self.keep, self.log = mine, keep, log      # mine: gpu, gpuRev, gpuGh (G-Helper's mode last accounted for)
@@ -38,6 +49,7 @@ class GpuSync:
         self.asked_from, self.reached = "", False
         self.tries, self.last_try = 0, 0.0
         self.want, self.since = None, 0.0
+        self.quiet = False             # G-Helper's Eco may be about to give way to Windows' pick: nothing to say about it yet
 
     def rev(self):
         r = self.mine.get("gpuRev", 0)
@@ -69,6 +81,16 @@ class GpuSync:
         """live: the running mode. gh: G-Helper's chosen mode. sched: it has scheduled Eco. mux_next: "0"/"1" once the MUX was
         written this boot. auto: Optimized. settled: Windows' answer is in, or none will come. theirs: (mode, rev) or None.
         Returns the mode to ask G-Helper for, or ""."""
+        ask = self._tick(live, gh, sched, mux_next, auto, ghelper, settled, theirs, now)
+        # G-Helper still has the mode saved that ran here last, and at login it schedules an old Eco again. While Windows'
+        # answer is awaited or its Hybrid is being taken over, that isn't a pick, so the widget doesn't announce it.
+        newer = theirs is not None and theirs[1] > self.rev()
+        self.quiet = live == "hybrid" and not auto and (
+            self.taking is not None and self.taking[0] == "hybrid"
+            or not self.looked and gh == "eco" and gh == self.first and (not settled or newer and theirs[0] == "hybrid"))
+        return ask
+
+    def _tick(self, live, gh, sched, mux_next, auto, ghelper, settled, theirs, now):
         if gh == "":
             return ""                                  # its settings can't be read just now
         if self.base is None:
@@ -142,8 +164,9 @@ class GpuSync:
                         return ""
                     self._account(gh)
                     self._set(*theirs)
-                elif sched or live == "ultimate" or mux_next == "0" or not ghelper:
+                elif live == "ultimate" or mux_next == "0" or not ghelper:
                     return ""                          # a mode waits for a restart here, or G-Helper isn't up yet
+                                                       # (an Eco scheduled is no reason to wait: G-Helper does that itself at login)
                 else:
                     self.looked = True
                     self.taking, self.asked_from, self.reached = theirs, gh, False

@@ -17,6 +17,9 @@ HERE=$(dirname "$(readlink -f "$0")")
 . "$HERE/ghelper-bus.sh"
 CMD=$(sh "$HERE/ghelper-cmd.sh") || exit 1
 
+# G-Helper puts its saved GPU mode back when it starts: a newer pick from Windows goes in first (ghpick.py). Never in the way.
+timeout 8 python3 -I "$HERE/ghpick.py" </dev/null || :
+
 proxy_alive() {
   [ -S "$GH_PROXY_SOCK" ] && dbus-send --bus="$GH_PROXY_ADDR" --print-reply \
       --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetId >/dev/null 2>&1
