@@ -19,7 +19,7 @@ restart, a restart symbol shows up next to the text.
 
 Left click opens the menu and right click opens G-Helper. In the menu you can:
 
-- switch GPU mode and power profile with the arrows, a sideways swipe or a tilting mouse wheel
+- switch GPU mode and power profile on the fly.
 - turn on Optimized, which uses Eco on battery and Hybrid when plugged in
 - see battery health, charging speed and time left, and set a charge limit by clicking it
 - have the keyboard flash in the new mode's colour when you switch
@@ -29,7 +29,7 @@ Left click opens the menu and right click opens G-Helper. In the menu you can:
 The pencil lets you move or hide tiles. The gear has the settings, including font, language and where the widget sits on the taskbar.
 
 It's translated into German, French, Spanish, Portuguese, Chinese (Simplified and Traditional), Japanese and Turkish. The translations are by machine
-and haven't been checked, so corrections are welcome.
+and haven't been checked, so please help me out if theres an issue.
 
 ## Installing
 
