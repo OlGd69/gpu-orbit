@@ -13,6 +13,16 @@ function covered(windows, screens, before) {
     return full.filter(s => act ? act.full || !same(act.geo, s) : before.indexOf(s.name) >= 0).map(s => s.name)
 }
 
+// Whether a copy stays on show: [shown, when it may go (0: nothing to wait for)]. The one that is picked shows at once. Full screen is
+// often left for a moment only (Overview, another window), so the one that stood in for it stays a few seconds longer; full screen again by
+// then, and it never left. It doesn't wait when the change was asked for, or when its own screen is covered.
+const linger = 4000
+function stay(shown, want, unseen, asked, goAt, now) {
+    if (want || !shown) return [want, 0]
+    const at = unseen || asked ? now : goAt || now + linger
+    return now < at ? [true, at] : [false, 0]
+}
+
 // all: [[id, screen, edge, screen's name]] as the helper has them, names: the connected screens, edge: the one picked or ""
 function pick(all, names, primary, edge, cov) {
     const best = {}

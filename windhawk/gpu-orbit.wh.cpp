@@ -83,6 +83,7 @@ If the taskbar misbehaves: Windhawk -> this mod -> Disable.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -313,8 +314,13 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Above the tray icons", L"Über den Symbolen", L"Au-dessus des icônes", L"Encima de los iconos", L"Acima dos ícones", L"托盘图标上方", L"系統匣圖示上方", L"トレイアイコンの上", L"Simgelerin üstünde"},
     {L"Above Wi-Fi and volume", L"Über WLAN und Lautstärke", L"Au-dessus du Wi-Fi et du volume", L"Encima del wifi y volumen", L"Acima do Wi-Fi e volume", L"Wi-Fi 和音量上方", L"Wi-Fi 和音量上方", L"Wi-Fi と音量の上", L"Wi-Fi ve sesin üstünde"},
     {L"Above the clock", L"Über der Uhr", L"Au-dessus de l’horloge", L"Encima del reloj", L"Acima do relógio", L"时钟上方", L"時鐘上方", L"時計の上", L"Saatin üstünde"},
-    {L"Move in full screen", L"Bei Vollbild verschieben", L"Déplacer en plein écran", L"Mover en pantalla completa", L"Mover em tela cheia", L"全屏时移开", L"全螢幕時移開", L"全画面のとき移動", L"Tam ekranda taşı"},
-    {L"Moves to the other display’s taskbar", L"Wechselt auf den anderen Bildschirm", L"Passe sur l’autre écran", L"Pasa a la barra de la otra pantalla", L"Vai para a barra da outra tela", L"移到另一显示器的任务栏", L"移到另一螢幕的工作列", L"もう一方の画面のタスクバーへ", L"Diğer ekranın görev çubuğuna geçer"},
+    {L"Smart", L"Smart", L"Intelligent", L"Inteligente", L"Inteligente", L"智能", L"智慧", L"スマート", L"Akıllı"},
+    {L"Displays", L"Bildschirme", L"Écrans", L"Pantallas", L"Telas", L"显示器", L"螢幕", L"画面", L"Ekranlar"},
+    {L"All displays", L"Alle Bildschirme", L"Tous les écrans", L"Todas las pantallas", L"Todas as telas", L"所有显示器", L"所有螢幕", L"すべての画面", L"Tüm ekranlar"},
+    {L"Main display", L"Hauptbildschirm", L"Écran principal", L"Pantalla principal", L"Tela principal", L"主显示器", L"主螢幕", L"メイン画面", L"Ana ekran"},
+    {L"Built-in", L"Eingebaut", L"Intégré", L"Integrada", L"Integrada", L"内置", L"內建", L"内蔵", L"Dahili"},
+    {L"Placement", L"Platzierung", L"Emplacement", L"Ubicación", L"Posicionamento", L"放置", L"放置", L"配置", L"Yerleşim"},
+    {L"Taskbar settings", L"Taskleisteneinstellungen", L"Paramètres de la barre des tâches", L"Configuración de la barra de tareas", L"Configurações da barra de tarefas", L"任务栏设置", L"工作列設定", L"タスク バーの設定", L"Görev çubuğu ayarları"},
     {L"Orbit updates", L"Orbit-Updates", L"Mises à jour d’Orbit", L"Actualizar Orbit", L"Atualizar o Orbit", L"Orbit 更新", L"Orbit 更新", L"Orbit の更新", L"Orbit güncellemeleri"},
     {L"Checks GitHub once a day", L"Prüft einmal täglich GitHub", L"Vérifie GitHub chaque jour", L"Consulta GitHub cada día", L"Consulta o GitHub todo dia", L"每天在 GitHub 上检查一次", L"每天在 GitHub 上檢查一次", L"1 日 1 回 GitHub を確認", L"GitHub’ı her gün denetler"},
     {L"App updates", L"App-Updates", L"Mises à jour des apps", L"Actualizar apps", L"Atualizar apps", L"应用更新", L"應用程式更新", L"アプリの更新", L"Uygulama güncellemeleri"},
@@ -462,7 +468,45 @@ static std::wstring Choice(const wchar_t* name, const std::wstring& windhawk) {
     return cut != std::wstring::npos && cut > 0 && s.substr(cut + 1) == windhawk ? s.substr(0, cut) : windhawk;
 }
 
-static bool g_followFullscreen = true;
+// ---- where Orbit shows: Smart (one display at a time), every display with a taskbar, or one that was picked ----
+enum { kSmart, kAll, kOne };
+static std::atomic<int> g_shows{kSmart};
+struct Display { HWND bar; std::wstring id, name; bool builtIn; };     // with a taskbar; the first is Windows' main one
+static std::mutex g_displayMutex;
+static std::vector<Display> g_displays;
+static std::wstring g_main;                        // the picked one's id, "" or not there: Windows' main display
+static std::set<HWND> g_noPlace;                   // taskbars that couldn't take the widget
+static HANDLE g_kickEvent = nullptr;
+static std::atomic<bool> g_chosen{false};          // the change was asked for: nothing lingers
+static void Kick() { g_chosen = true; if (g_kickEvent) SetEvent(g_kickEvent); }
+// Windhawk's own setting has only "Step aside for full-screen apps", which is what Smart does
+static void LoadShows() {
+    const std::wstring raw = Wh_GetIntSetting(L"followFullscreen") ? L"1" : L"0";
+    std::wstring v = Choice(L"shows", raw);
+    if (v == L"1" || v == L"0") v = Choice(L"fullscreen", raw) == L"1" ? L"smart" : L"one";      // from when it was only a switch
+    g_shows = v == L"smart" ? kSmart : v == L"all" ? kAll : kOne;
+    wchar_t b[512] = L"";
+    Wh_GetStringValue(L"set.main", b, ARRAYSIZE(b));
+    std::lock_guard<std::mutex> lk(g_displayMutex);
+    g_main = b;
+}
+static void PickShows(int shows, const std::wstring* main) {
+    g_shows = shows;
+    SaveChoice(L"shows", shows == kSmart ? L"smart" : shows == kAll ? L"all" : L"one", Wh_GetIntSetting(L"followFullscreen") ? L"1" : L"0");
+    if (main) {
+        Wh_SetStringValue(L"set.main", main->c_str());
+        std::lock_guard<std::mutex> lk(g_displayMutex);
+        g_main = *main;
+    }
+    Kick();
+}
+// the displays there are to choose from, and which of them is the main one
+static std::vector<Display> Displays(std::wstring& main) {
+    std::lock_guard<std::mutex> lk(g_displayMutex);
+    main = g_displays.empty() ? L"" : g_displays[0].id;
+    for (auto& d : g_displays) if (d.id == g_main) main = g_main;
+    return g_displays;
+}
 static void LoadAddedFonts();
 static void LoadSettings() {
     LoadLanguage();
@@ -472,7 +516,7 @@ static void LoadSettings() {
     std::wstring wt = Choice(L"weight", StringSetting(L"labelFontWeight", L"medium"));
     int n = _wtoi(wt.c_str());                         // the settings window keeps the number
     g_fontWeight = n >= 100 && n <= 900 ? n : wt == L"regular" ? 400 : wt == L"medium" ? 500 : wt == L"bold" ? 700 : 600;
-    g_followFullscreen = Choice(L"fullscreen", Wh_GetIntSetting(L"followFullscreen") ? L"1" : L"0") == L"1";
+    LoadShows();
 }
 
 // Fonts picked or imported with the settings' buttons, newest first: family, and the file if it was imported. An imported
@@ -1148,7 +1192,6 @@ struct Widget {
     Media::SolidColorBrush glyphBrush{nullptr};          // reboot glyph stroke
     Media::Animation::Storyboard glyphPulse{nullptr};    // white <-> Hybrid yellow while Optimized is queued
     Controls::TextBlock tip{nullptr};
-    DispatcherTimer moveTimer{nullptr};    // a new position was picked: moves once the menu has closed
 
     // where it is attached
     Controls::Panel parent{nullptr};
@@ -1156,6 +1199,9 @@ struct Widget {
     std::vector<std::pair<FrameworkElement, int>> shifted;   // whose column was moved up by one, and to what   // only when the parent is a Grid
     int columnIndex = -1;
     winrt::event_token sizeToken{}, tapToken{}, renderToken{};
+    double leaveAt = 0;                    // no longer wanted on its taskbar: since when it may go (0: it is wanted)
+    bool leaving = false;                  // on its way out
+    double placedAt = 0;
     bool rendering = false;
     XamlRoot xamlRoot{nullptr};
 
@@ -1217,7 +1263,30 @@ struct Widget {
     bool HoldGlyphs() const { return marqueeOn || mqHold || waitingQueueJobs > 0; }
 };
 
-static std::unique_ptr<Widget> g_w;
+// One Orbit for each taskbar it is on (see "which taskbars"), all on the taskbars' one thread. They show the same; one of
+// them leads: the menu comes from it, and only it plays the key lights. g_w is the one being worked on: outside an On, the
+// leading one.
+static std::vector<std::unique_ptr<Widget>> g_copies;
+static Widget* g_lead = nullptr;
+static Widget* g_w = nullptr;
+static JVal g_updatesNow;                  // the last "updates", for one that joins later
+static bool Here(const Widget* w) {
+    return std::any_of(g_copies.begin(), g_copies.end(), [w](auto& c) { return c.get() == w; });
+}
+static bool Leads() { return g_w == g_lead; }
+struct On {
+    Widget* was = g_w;
+    explicit On(Widget* w) { g_w = w; }
+    ~On() { g_w = Here(was) ? was : g_lead; }          // the work may have removed it
+    On(const On&) = delete;
+};
+template <class F> static void EachCopy(F&& f) {
+    std::vector<Widget*> all;
+    for (auto& c : g_copies) all.push_back(c.get());
+    for (auto* w : all) if (Here(w)) { On on(w); f(); }
+}
+static void SetLead(Widget* w);
+static void RemoveWidget();
 static bool MenuIsOpen();
 static void CloseMenu(bool animate = true);
 static void ToggleMenu();
@@ -1626,8 +1695,10 @@ static void Build(Widget& w) {
     Controls::ToolTipService::SetToolTip(w.root, w.tip);
 
     // left click: the menu (again to close it); right click: G-Helper's window
-    w.tapToken = w.root.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) {
+    w.tapToken = w.root.Tapped([p = &w](auto&&, Input::TappedRoutedEventArgs const& e) {
         e.Handled(true);
+        if (!Here(p)) return;
+        SetLead(p);                                    // the menu comes up from the one that was clicked
         ToggleMenu();
     });
     w.rightTapToken = w.root.RightTapped([](auto&&, Input::RightTappedRoutedEventArgs const& e) {
@@ -1667,7 +1738,7 @@ static void FindEdge(Widget& w, RECT const& r, bool known) {
     }
     if (e == w.edge) return;
     w.edge = e;
-    CloseMenu(false);                              // it opens from the other side next time
+    if (Leads()) CloseMenu(false);                 // it opens from the other side next time
 }
 // The widget's size comes from the taskbar's window, never from what it changes itself. On a side taskbar the tray
 // is only as tall as what is in it, so taking its height made both grow in turn until XAML gave up and took explorer
@@ -1898,12 +1969,21 @@ static void Frame() {
         Media::CompositionTarget::Rendering(w.renderToken);
         w.rendering = false;
     }
+    if (w.leaving && !w.appear.active) PostToUi([p = &w] {       // it has folded away: out of the taskbar
+        if (!Here(p) || !p->leaving) return;
+        On on(p);
+        RemoveWidget();
+    });
 }
 
 static void EnsureRendering() {
     auto& w = *g_w;
     if (w.rendering) return;
-    w.renderToken = Media::CompositionTarget::Rendering([](auto&&, auto&&) { Frame(); });
+    w.renderToken = Media::CompositionTarget::Rendering([p = &w](auto&&, auto&&) {
+        if (!Here(p)) return;
+        On on(p);
+        Frame();
+    });
     w.rendering = true;
 }
 
@@ -2398,7 +2478,7 @@ static void Pump() {
     UpdateGlyphTarget();
 
     std::wstring kbd = job[L"kbd"].str();
-    if (!kbd.empty()) {
+    if (!kbd.empty() && Leads()) {                     // once, however many are on show
         int n = WideCharToMultiByte(CP_UTF8, 0, kbd.c_str(), -1, nullptr, 0, nullptr, nullptr);
         std::string s(n > 0 ? n - 1 : 0, '\0');
         WideCharToMultiByte(CP_UTF8, 0, kbd.c_str(), -1, s.data(), n, nullptr, nullptr);
@@ -2606,7 +2686,7 @@ static void ApplyState(const JVal& s) {
     UpdateGlyphTarget();
     UpdateTooltip();
     EnsureRendering();
-    RefreshMenu();
+    if (Leads()) RefreshMenu();
 }
 
 // ============================================================================================
@@ -3018,6 +3098,18 @@ struct SettingRow {                        // a row and what drops down from it
     double h = 0;
     Tween e;                               // 0 shut, 1 open
 };
+// a pill with arrows for a choice of a few (Position's): its words slide the way the arrow points, as the mode pills' do
+struct StepperUi {
+    Controls::Border box{nullptr}, prev{nullptr}, next{nullptr}, ring{nullptr};
+    Controls::StackPanel mid{nullptr};
+    Controls::TextBlock title{nullptr}, sub{nullptr};
+    Media::CompositeTransform xf{nullptr};
+    std::vector<std::pair<std::wstring, std::wstring>> choices;      // key, name
+    std::wstring now, wantTitle, wantSub, curTitle, curSub;
+    std::function<void(const std::wstring&)> pick;
+    int at = -1, dir = 1;
+    bool sliding = false;
+};
 struct SettingsUi {
     Controls::Canvas group{nullptr};
     Media::TranslateTransform xf{nullptr};
@@ -3030,7 +3122,10 @@ struct SettingsUi {
     std::vector<FeatureUi> features;
     Controls::Border importBtn{nullptr}, pickBtn{nullptr};
     std::wstring note;                     // why a font couldn't be used
-    std::vector<OptionUi> fonts, weights, places, langs;
+    std::vector<OptionUi> fonts, weights, langs;
+    std::shared_ptr<StepperUi> where, place;           // Position: which display, and where in its taskbar
+    int stepKey = 0, stepOver = -1;                    // the one the arrow keys are on, the one under the pointer (0, 1)
+    bool stepNav = false;                              // arrow keys in use: it has a ring
     Controls::Border chip{nullptr};        // the language, on the caption's line
     Controls::TextBlock chipText{nullptr};
     std::vector<SwitchUi> switches;
@@ -3360,14 +3455,16 @@ static void StepPill(bool isGpu, bool next) {
     SendCommand(c);
     // live GPU switches take seconds: show the target at once (the helper confirms it)
     if (isGpu && g_w && c.rfind("gpu ", 0) == 0) {
-        g_w->switching = c == "gpu eco" ? L"eco" : L"hybrid";
-        g_w->autoOpt = false;            // a manual pick ends Optimized (the helper confirms)
-        MaybeStartSwitchWait();          // the widget starts "Switching" at the click
+        EachCopy([&] {
+            g_w->switching = c == "gpu eco" ? L"eco" : L"hybrid";
+            g_w->autoOpt = false;        // a manual pick ends Optimized (the helper confirms)
+            MaybeStartSwitchWait();      // the widget starts "Switching" at the click
+        });
         RefreshMenu();
     }
     // profile changes take a moment too: stripes on the pill, the ring breathing, at once
     if (!isGpu && g_w && c.rfind("profile ", 0) == 0) {
-        SetProfSwitching(c == "profile silent" ? 0 : c == "profile turbo" ? 2 : 1);
+        EachCopy([&] { SetProfSwitching(c == "profile silent" ? 0 : c == "profile turbo" ? 2 : 1); });
         RefreshMenu();
     }
 }
@@ -3418,8 +3515,8 @@ static void SwipeStep(bool isGpu, bool next) {
     StepPill(isGpu, next);
 }
 
-static void SwipePill(bool isGpu, Input::PointerRoutedEventArgs const& e) {
-    if (!g_menu || !MenuSettled() || g_menu->editing) return;
+// a wheel event: 1 one step to the right, -1 to the left, 0 none (yet)
+static int SwipeDir(Input::PointerRoutedEventArgs const& e) {
     auto pt = e.GetCurrentPoint(nullptr);
     auto props = pt.Properties();
     int delta = props.MouseWheelDelta();
@@ -3428,22 +3525,27 @@ static void SwipePill(bool isGpu, Input::PointerRoutedEventArgs const& e) {
     if (now - s.last > 200) s = {};
     if (!props.IsHorizontalMouseWheel()) {           // scrolling up or down: not a swipe
         if (!s.done) s.sum = 0;
-        return;
+        return 0;
     }
     e.Handled(true);
     s.last = now;
     // a wheel clicks in whole notches of 120; a trackpad doesn't
     if (delta % 120 != 0 || (int)pt.PointerDevice().PointerDeviceType() == 3 /* Touchpad */) s.touch = true;
-    if (s.done) return;
+    if (s.done) return 0;
     s.sum += delta;
-    if (std::abs(s.sum) < 90) return;
+    if (std::abs(s.sum) < 90) return 0;
     s.done = true;
-    if (s.touch && now - g_padStep < 600) return;    // the helper saw the same swipe
+    if (s.touch && now - g_padStep < 600) return 0;  // the helper saw the same swipe
     if (s.touch) g_wheelStep = now;
-    SwipeStep(isGpu, (s.sum > 0) != (s.touch && TouchpadReversed()));
+    return (s.sum > 0) != (s.touch && TouchpadReversed()) ? 1 : -1;
 }
+static void SwipePill(bool isGpu, Input::PointerRoutedEventArgs const& e) {
+    if (!g_menu || !MenuSettled() || g_menu->editing) return;
+    if (int d = SwipeDir(e)) SwipeStep(isGpu, d > 0);
+}
+static bool StepperStep(int i, bool next);
 
-// which pill the mouse pointer is over: 0 GPU, 1 profile, -1 neither
+// which pill the mouse pointer is over: 0 GPU, 1 profile, 2 and 3 Position's two, -1 none
 static int PillUnderCursor() {
     if (!g_menu || !g_menu->open || g_menu->closing) return -1;
     POINT c;
@@ -3453,9 +3555,11 @@ static int PillUnderCursor() {
     if (!owner || !GetWindowRect(owner, &r)) return -1;
     try {
         double s = g_menu->popup.XamlRoot().RasterizationScale();
-        for (int i = 0; i < 2; i++) {
+        auto& set = g_menu->set;
+        for (int i = 0; i < 4; i++) {
             if (i == 0 && !g_dev.dgpu) continue;
-            auto& pill = i == 0 ? g_menu->gpu.pill : g_menu->prof.pill;
+            if (i >= 2 && (!set.on || set.open != 1 || !(i == 2 ? set.where : set.place))) continue;
+            auto& pill = i == 0 ? g_menu->gpu.pill : i == 1 ? g_menu->prof.pill : (i == 2 ? set.where : set.place)->box;
             auto o = pill.TransformToVisual(nullptr).TransformPoint(wf::Point{0, 0});
             double x = (c.x - r.left) / s - o.X, y = (c.y - r.top) / s - o.Y;
             if (x >= 0 && y >= 0 && x < pill.ActualWidth() && y < pill.ActualHeight()) return i;
@@ -3468,7 +3572,8 @@ static void PadSwipe(bool right) {
     int pill = PillUnderCursor();
     if (pill < 0 || !MenuSettled() || g_menu->editing || NowMs() - g_wheelStep < 600) return;
     g_padStep = NowMs();
-    SwipeStep(pill == 0, right);
+    if (pill >= 2) StepperStep(pill - 2, right);
+    else SwipeStep(pill == 0, right);
 }
 static PillUi MakePill(bool isGpu) {
     PillUi p;
@@ -5061,7 +5166,7 @@ static void SendLimit(int v, bool once) {
     m.batPending = v;
     m.batPendingAt = NowMs();
     SendCommand("limit " + std::to_string(v) + (once ? " once" : ""));
-    if (g_w) { g_w->limitSentAt = NowMs(); MaybeStartLimitWait(); }   // the widget's amber "Switching" starts now
+    EachCopy([] { g_w->limitSentAt = NowMs(); MaybeStartLimitWait(); });   // the widget's amber "Switching" starts now
     // safety net only: normally the helper's "applying" ends it
     m.batPendingTimer = DispatcherTimer();
     m.batPendingTimer.Interval(std::chrono::seconds(60));
@@ -5951,7 +6056,9 @@ static void SetEditing(bool on) {
 }
 
 static std::wstring WidgetName(const std::wstring& v);
-static void Reattach();
+static void PlaceSoon();
+extern int g_placing;
+static void StepperRings();
 static void OpenMenu();
 static void DoAction(const std::wstring& key);
 // ---- Settings window ----
@@ -5959,7 +6066,7 @@ static void DoAction(const std::wstring& key);
 // drop down one at a time (font, position, services), build info at the bottom. What is chosen here is kept with
 // Wh_SetStringValue (see Choice) or by the helper (services): Windhawk's own settings can't change without its editor.
 // Everything has to fit kStageH with the tallest section open.
-static constexpr double kSetInfoH = 4 * 18 + 10 + 34, kHeadH = 50, kOptH = 36, kFontH = 32, kSwitchH = 46, kFeatH = 36;
+static constexpr double kSetInfoH = 4 * 18 + 10 + 34, kHeadH = 50, kFontH = 32, kSwitchH = 46, kFeatH = 36, kStepH = 56;
 
 static void EachText(DependencyObject const& o, std::function<void(Controls::TextBlock const&)> const& f) {
     if (!o) return;
@@ -5978,8 +6085,7 @@ static void ApplyFont() {
             if (widget) t.FontWeight(winrt::Windows::UI::Text::FontWeight{g_fontWeight});
         };
     };
-    EachText(g_w->root, set(true));
-    FitLabel();
+    EachCopy([&] { EachText(g_w->root, set(true)); FitLabel(); });
     if (!g_menu) return;
     EachText(g_menu->stage, set(false));
     for (auto& s : g_menu->scrollers) {
@@ -6066,21 +6172,161 @@ static std::pair<Controls::Border, Controls::TextBlock> MakeAction(const wchar_t
     return {b, t};
 }
 
+// ---- Position's pills ----
+static bool ManyDisplays() {
+    std::wstring main;
+    return Displays(main).size() > 1;
+}
+// smaller rather than under the arrows
+static void StepperText(StepperUi& p) {
+    auto fit = [](Controls::TextBlock const& t, const std::wstring& s, double size) {
+        t.Text(s);
+        t.FontSize(size);
+        for (int i = 0; i < 3; i++) {
+            t.Measure(wf::Size{INFINITY, INFINITY});
+            double need = t.DesiredSize().Width;
+            if (need <= 208) break;
+            t.FontSize(std::max(9.0, t.FontSize() * 208 / need - 0.1));
+        }
+    };
+    fit(p.title, p.wantTitle, 14);
+    fit(p.sub, p.wantSub, 11);
+    p.curTitle = p.wantTitle;
+    p.curSub = p.wantSub;
+}
+static void StepperSlide(std::shared_ptr<StepperUi> const& p) {
+    p->sliding = true;
+    // another choice slides; "Applying…" under the same one only fades
+    bool slide = p->wantTitle != p->curTitle;
+    double x = slide ? 18.0 * p->dir : 0;
+    UIElement what = slide ? p->mid.as<UIElement>() : p->sub.as<UIElement>();
+    double full = slide ? 1 : 0.72;
+    std::weak_ptr<StepperUi> weak = p;
+    Anim::Storyboard out;
+    out.Children().Append(DA(what, L"Opacity", full, 0, slide ? 220 : 160, 0, Anim::EasingMode::EaseInOut));
+    out.Children().Append(DA(p->xf, L"TranslateX", 0, -x, 220, 0, Anim::EasingMode::EaseInOut));
+    out.Completed([weak, what, full, x, slide](auto&&, auto&&) {
+        auto p = weak.lock();
+        if (!p) return;
+        StepperText(*p);
+        Anim::Storyboard in;
+        in.Children().Append(DA(what, L"Opacity", 0, full, slide ? 240 : 200, 0, Anim::EasingMode::EaseInOut));
+        in.Children().Append(DA(p->xf, L"TranslateX", x, 0, 240, 0, Anim::EasingMode::EaseInOut));
+        in.Completed([weak](auto&&, auto&&) {
+            auto p = weak.lock();
+            if (!p) return;
+            p->sliding = false;
+            if (p->wantTitle != p->curTitle || p->wantSub != p->curSub) StepperSlide(p);     // changed again meanwhile
+        });
+        in.Begin();
+    });
+    out.Begin();
+}
+static bool StepperStep(int i, bool next) {
+    auto p = i == 0 ? g_menu->set.where : g_menu->set.place;
+    int to = p ? p->at + (next ? 1 : -1) : -1;
+    if (!p || p->at < 0 || to < 0 || to >= (int)p->choices.size()) return false;
+    FlashButton(next ? p->next : p->prev);
+    p->dir = next ? 1 : -1;
+    auto pick = p->pick;
+    pick(std::wstring(p->choices[to].first));
+    return true;
+}
+static void StepperRings() {
+    auto& s = g_menu->set;
+    for (int i = 0; i < 2; i++)
+        if (auto& p = i == 0 ? s.where : s.place) FadeTo(p->ring, s.stepNav && s.stepOver < 0 && s.stepKey == i ? 1 : 0, 140);
+}
+static std::shared_ptr<StepperUi> MakeStepper(int i, std::function<void(const std::wstring&)> pick) {
+    auto p = std::make_shared<StepperUi>();
+    p->pick = std::move(pick);
+    p->box = Controls::Border();
+    p->box.Height(kStepH - 4);
+    p->box.Margin(Thickness{4, 0, 4, 4});
+    p->box.CornerRadius(CornerRadius{26, 26, 26, 26});
+    p->box.Background(Brush(Rgb(0x3a3740)));
+    Controls::Grid g;
+    p->mid = Controls::StackPanel();
+    p->mid.VerticalAlignment(VerticalAlignment::Center);
+    p->mid.HorizontalAlignment(HorizontalAlignment::Center);
+    p->xf = Media::CompositeTransform();
+    p->mid.RenderTransform(p->xf);
+    p->title = MenuText(14, 600, cTextOff);
+    p->sub = MenuText(11, 400, cSubOff);
+    p->sub.Opacity(0.72);
+    for (auto& t : {p->title, p->sub}) { t.HorizontalAlignment(HorizontalAlignment::Center); p->mid.Children().Append(t); }
+    g.Children().Append(p->mid);
+    auto arrow = [&](bool next) {
+        Controls::Border b;
+        b.Width(36);
+        b.Height(36);
+        b.CornerRadius(CornerRadius{18, 18, 18, 18});
+        auto bg = Brush(Color{0x10, 255, 255, 255});
+        b.Background(bg);
+        auto t = MenuText(13, 400, cTextOff);
+        t.FontFamily(Media::FontFamily(kIconFont));
+        t.Text(next ? L"\xE76C" : L"\xE76B");
+        t.HorizontalAlignment(HorizontalAlignment::Center);
+        t.VerticalAlignment(VerticalAlignment::Center);
+        b.Child(t);
+        b.HorizontalAlignment(next ? HorizontalAlignment::Right : HorizontalAlignment::Left);
+        b.VerticalAlignment(VerticalAlignment::Center);
+        b.Margin(Thickness{8, 0, 8, 0});
+        b.PointerEntered([bg, b](auto&&, auto&&) { if (b.Opacity() > 0.9) AnimateColor(bg, Color{0x24, 255, 255, 255}, 140); });
+        b.PointerExited([bg](auto&&, auto&&) { AnimateColor(bg, Color{0x10, 255, 255, 255}, 140); });
+        b.Tapped([i, next](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); if (g_menu && g_menu->set.on) StepperStep(i, next); });
+        g.Children().Append(b);
+        return b;
+    };
+    p->prev = arrow(false);
+    p->next = arrow(true);
+    p->ring = Controls::Border();                      // keyboard selection, as on the mode pills
+    p->ring.CornerRadius(CornerRadius{26, 26, 26, 26});
+    p->ring.BorderThickness(Thickness{2, 2, 2, 2});
+    p->ring.BorderBrush(Brush(cTextOff));
+    p->ring.Opacity(0);
+    p->ring.IsHitTestVisible(false);
+    g.Children().Append(p->ring);
+    p->box.Child(g);
+    p->box.PointerEntered([i](auto&&, auto&&) { if (g_menu) { g_menu->set.stepOver = i; StepperRings(); } });
+    p->box.PointerExited([](auto&&, auto&&) { if (g_menu) g_menu->set.stepOver = -1; });
+    p->box.PointerWheelChanged([i](auto&&, Input::PointerRoutedEventArgs const& e) {
+        if (!g_menu || !g_menu->set.on) return;
+        if (int d = SwipeDir(e)) StepperStep(i, d > 0);
+    });
+    return p;
+}
+static void SetStepper(std::shared_ptr<StepperUi> const& p, std::vector<std::pair<std::wstring, std::wstring>> choices, const std::wstring& now, const std::wstring& sub) {
+    if (!p) return;
+    p->choices = std::move(choices);
+    int at = -1;
+    for (size_t i = 0; i < p->choices.size(); i++) if (p->choices[i].first == now) at = (int)i;
+    p->now = now;
+    p->at = at;
+    p->wantTitle = at >= 0 ? p->choices[at].second : L"";
+    p->wantSub = sub;
+    auto can = [](Controls::Border const& b, bool on) { b.Opacity(on ? 1 : 0.3); };
+    can(p->prev, at > 0);
+    can(p->next, at >= 0 && at + 1 < (int)p->choices.size());
+    if (p->sliding || (p->wantTitle == p->curTitle && p->wantSub == p->curSub)) return;
+    if (p->curTitle.empty() || !MenuSettled() || !g_menu->set.on || g_menu->set.open != 1) StepperText(*p);
+    else StepperSlide(p);
+}
 static bool ServiceOn(const std::wstring& k) {
-    return k == L"dual" ? g_dev.dual != L"off" : k == L"orbitUpdates" ? g_dev.orbitUpdates : k == L"appUpdates" ? g_dev.appUpdates : k == L"queueUltimate" ? g_dev.queueUltimate : g_followFullscreen;
+    if (k == L"smart") return g_shows == kSmart;
+    return k == L"dual" ? g_dev.dual != L"off" : k == L"orbitUpdates" ? g_dev.orbitUpdates : k == L"appUpdates" ? g_dev.appUpdates : g_dev.queueUltimate;
 }
 static std::wstring ServiceText(const std::wstring& k) {
     if (k == L"queueUltimate") return g_menu->set.sure ? Tr(L"Untested here. Click again to turn on") : Tr(L"Written to firmware as Windows restarts");
     if (k == L"dual") return Tr(g_dev.dual == L"connected" ? L"Connected to Linux" : g_dev.dual == L"away" ? L"Sharing was switched off on Linux" : L"Sharing with Linux is off");
-    return k == L"orbitUpdates" ? Tr(L"Checks GitHub once a day") : k == L"appUpdates" ? Tr(L"Checks winget and Windows every hour")
-         : Tr(L"Moves to the other display\u2019s taskbar");
+    return k == L"orbitUpdates" ? Tr(L"Checks GitHub once a day") : k == L"appUpdates" ? Tr(L"Checks winget and Windows every hour") : L"";
 }
 // what this laptop has a use for
 // on both systems: then "Dual boot" is a switch
 static bool DualBoth() { return g_dev.dual == L"connected" || g_dev.dual == L"off" || g_dev.dual == L"away"; }
 static std::vector<std::pair<std::wstring, std::wstring>> Switches(int section) {
-    if (section == 1) return {{L"fullscreen", L"Move in full screen"}};
     std::vector<std::pair<std::wstring, std::wstring>> v;
+    if (section == 1 && ManyDisplays()) v.push_back({L"smart", L"Smart"});
     if (section == 2) {
         if (DualBoth()) v.push_back({L"dual", L"Dual boot"});
         if (ORBIT_CHANNEL != 0) v.push_back({L"orbitUpdates", L"Orbit updates"});      // the dev build's come from orbit.ps1 widget
@@ -6125,10 +6371,12 @@ static void SetLanguage(const std::wstring& code) {
     if (n == g_lang) { RefreshSettings(); return; }
     g_lang = n;
     if (!g_w) return;
-    g_w->root.Language(kLangs[n].tag);                 // which country's shape a Chinese character takes
-    UpdateTooltip();
-    if (g_w->busy) g_w->finText = ModeName(g_w->mode); // comes in at the end of what is playing
-    else SetLabel(ModeName(g_w->mode), ModeColor(g_w->mode));
+    EachCopy([&] {
+        g_w->root.Language(kLangs[n].tag);             // which country's shape a Chinese character takes
+        UpdateTooltip();
+        if (g_w->busy) g_w->finText = ModeName(g_w->mode); // comes in at the end of what is playing
+        else SetLabel(ModeName(g_w->mode), ModeColor(g_w->mode));
+    });
     if (!g_menu) return;
     auto& m = *g_menu;
     m.stage.Language(kLangs[n].tag);
@@ -6148,10 +6396,8 @@ static void SetLanguage(const std::wstring& code) {
 static void ToggleService(const std::wstring& k) {
     auto& s = g_menu->set;
     bool on = !ServiceOn(k);
-    if (k == L"fullscreen") {                          // the widget's own
-        g_followFullscreen = on;
-        SaveChoice(L"fullscreen", on ? L"1" : L"0", Wh_GetIntSetting(L"followFullscreen") ? L"1" : L"0");
-    } else {
+    if (k == L"smart") PickShows(on ? kSmart : kAll, nullptr);     // the widget's own. Off: one on every display
+    else {
         if (!g_connected) return;                      // the helper keeps these
         bool ask = k == L"queueUltimate" && on && !g_dev.tested && !s.sure;
         s.sure = ask;
@@ -6177,19 +6423,8 @@ static void PickPosition(const std::wstring& key) {
     if (key == g_position) return;
     g_position = key;
     SaveChoice(L"position", key, StringSetting(L"position", L"beforeTrayIcons"));
+    PlaceSoon();
     RefreshSettings();
-    CloseMenu();
-    // once the menu has gone: leave the taskbar and join it again in the new place
-    if (g_w->moveTimer) g_w->moveTimer.Stop();
-    g_w->moveTimer = DispatcherTimer();
-    g_w->moveTimer.Interval(std::chrono::milliseconds(260));
-    g_w->moveTimer.Tick([](auto&&, auto&&) {
-        if (!g_w || !g_w->moveTimer) return;
-        g_w->moveTimer.Stop();
-        g_w->moveTimer = nullptr;
-        PostToUi([] { Reattach(); });
-    });
-    g_w->moveTimer.Start();
 }
 
 static void PickLanguage(const std::wstring& code) {
@@ -6224,6 +6459,66 @@ static void OpenSetup(const wchar_t* args) {
     CloseMenu();
 }
 
+// Position, under Smart's switch: which display (Smart: the main one, else one or all), where in the taskbar, and Windows' own settings
+// for it, which say whether every display has one.
+static void OpenTaskbarSettings();
+static double FillPosition() {
+    auto& s = g_menu->set;
+    auto& body = s.row[1].body;
+    double h = 0;
+    s.where = nullptr;
+    if (ManyDisplays()) {
+        s.where = MakeStepper(0, [](const std::wstring& k) {
+            if (k == L"all") PickShows(kAll, nullptr);
+            else PickShows(g_shows == kSmart ? kSmart : kOne, &k);
+            RefreshSettings();
+        });
+        body.Children().Append(s.where->box);
+        h += kStepH;
+    }
+    s.place = MakeStepper(1, PickPosition);
+    body.Children().Append(s.place->box);
+    auto b = MakeAction(Tr(L"Taskbar settings"), [] { OpenTaskbarSettings(); }).first;
+    b.Height(34);
+    b.Margin(Thickness{4, 4, 4, 4});
+    b.CornerRadius(CornerRadius{17, 17, 17, 17});
+    body.Children().Append(b);
+    return h + kStepH + 42;
+}
+// what is picked now; returns the row's line
+static std::wstring RefreshPosition() {
+    auto& s = g_menu->set;
+    std::vector<std::pair<std::wstring, std::wstring>> places, where;
+    for (auto& [k, n] : kPositions) places.push_back({k, PositionName(n)});
+    SetStepper(s.place, places, g_position, g_placing ? Tr(L"Applying\u2026") : Tr(L"Placement"));
+    std::wstring main, line;
+    auto all = Displays(main);
+    int shows = g_shows;
+    for (auto& d : all) where.push_back({d.id, d.builtIn && d.name.find(L" (") == std::wstring::npos ? std::wstring(Tr(L"Built-in")) : d.name});
+    if (shows != kSmart) where.push_back({L"all", Tr(L"All displays")});
+    std::wstring now = shows == kAll ? L"all" : main;
+    SetStepper(s.where, where, now, Tr(shows == kSmart ? L"Main display" : L"Displays"));
+    if (all.size() < 2) { for (auto& [k, n] : places) if (k == g_position) return n; return L""; }
+    if (shows == kSmart) return Tr(L"Smart");
+    for (auto& [k, n] : where) if (k == now) return n;
+    return L"";
+}
+
+// Windows' own page about the taskbar, on a thread as with the setup
+static void OpenTaskbarSettings() {
+    if (g_setupStarting.exchange(true)) return;
+    if (g_setupThread.joinable()) g_setupThread.join();
+    AllowSetForegroundWindow(ASFW_ANY);
+    g_setupThread = std::thread([] {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        using Open_t = HINSTANCE(WINAPI*)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);      // explorer always has shell32
+        if (auto open = (Open_t)(void*)GetProcAddress(GetModuleHandleW(L"shell32.dll"), "ShellExecuteW")) open(nullptr, L"open", L"ms-settings:taskbar", nullptr, nullptr, SW_SHOWNORMAL);
+        CoUninitialize();
+        g_setupStarting = false;
+    });
+    CloseMenu();
+}
+
 // a section's inside, built again only when what is in it changes
 static void FillSection(int i) {
     auto& s = g_menu->set;
@@ -6231,6 +6526,7 @@ static void FillSection(int i) {
     std::wstring now;
     if (i == 0) for (auto& f : FontChoices()) now += f + L"|";
     for (auto& [k, n] : Switches(i)) now += k + L"|";
+    if (i == 1) now += ManyDisplays() ? L"many|" : L"one|";
     if (i == 2 && !g_dev.dual.empty() && !DualBoth()) now += L"dual|";
     now += L"." + std::to_wstring(g_lang);
     if (now == s.row[i].filled) return;
@@ -6298,14 +6594,6 @@ static void FillSection(int i) {
         }
         body.Children().Append(two);
         h += 38;
-    } else if (i == 1) {
-        s.places.clear();
-        for (auto& [k, n] : kPositions) {
-            auto o = MakeOption(k, PositionName(n), kOptH, false, PickPosition);
-            body.Children().Append(o.box);
-            s.places.push_back(o);
-            h += kOptH;
-        }
     } else if (i == 4) {
         // each in its own language, two beside each other
         s.langs.clear();
@@ -6370,7 +6658,7 @@ static void FillSection(int i) {
             body.Children().Append(row);
             h += kSwitchH;
         }
-    } else {
+    } else if (i == 3) {
         s.features.clear();
         Controls::Grid g;
         for (int c = 0; c < 2; c++) {
@@ -6424,6 +6712,7 @@ static void FillSection(int i) {
             t.Text(Tr(n));
             auto line = MakeLine(s.row[i].lines, 11, 400, cSubOff);
             w.desc = line->text;
+            if (ServiceText(k).empty()) line->box.Visibility(Visibility::Collapsed);
             txt.Children().Append(t);
             txt.Children().Append(line->box);
             row.Children().Append(txt);
@@ -6457,7 +6746,8 @@ static void FillSection(int i) {
             h += kSwitchH;
         }
     }
-    for (auto* list : {&s.fonts, &s.weights, &s.places, &s.langs}) for (auto& o : *list) if (!o.set) { o.set = true; SetOption(o, false, false); }
+    if (i == 1) h += FillPosition();
+    for (auto* list : {&s.fonts, &s.weights, &s.langs}) for (auto& o : *list) if (!o.set) { o.set = true; SetOption(o, false, false); }
     s.row[i].h = h + 8;                                // 4 px above and below
     body.Height(h - 8);
 }
@@ -6468,7 +6758,6 @@ static void RefreshSettings() {
     for (int i = 0; i < 5; i++) FillSection(i);
     for (auto& o : s.fonts) SetOption(o, o.key == g_fontFamily, true);
     for (auto& o : s.weights) SetOption(o, o.key == std::to_wstring(g_fontWeight), true);
-    for (auto& o : s.places) SetOption(o, o.key == g_position, true);
     for (auto& o : s.langs) SetOption(o, o.key == g_langPick, true);
     s.chipText.Text(kLangs[g_lang].name);
     s.chipText.Language(kLangs[g_lang].tag);
@@ -6477,14 +6766,13 @@ static void RefreshSettings() {
         SetSwitch(w, is, true);
         w.desc.Text(ServiceText(w.key));
         w.desc.Foreground(Brush(w.key == L"queueUltimate" && s.sure ? cBurnt : cSubOff));
-        w.row.Opacity(g_connected || w.key == L"fullscreen" ? 1 : 0.38);
+        w.row.Opacity(g_connected || w.key == L"smart" ? 1 : 0.38);
     }
-    std::wstring weight, place;
+    std::wstring weight;
     for (auto& [n, name] : kWeights) if (n == g_fontWeight) weight = std::wstring(L" \u00B7 ") + Tr(n == 600 ? L"Semibold" : name);
-    for (auto& [k, name] : kPositions) if (g_position == k) place = PositionName(name);
     auto sub = [&](int i, const std::wstring& t, bool bad = false) { s.row[i].sub.Text(t); s.row[i].sub.Foreground(Brush(bad ? cFail : cSubOff)); };
     sub(0, s.note.empty() ? g_fontFamily + weight : Tr(s.note), !s.note.empty());
-    sub(1, place);
+    sub(1, RefreshPosition());
     s.importBtn.Opacity(g_connected && !g_dev.sim ? 1 : 0.38);
     s.pickBtn.Opacity(g_connected ? 1 : 0.38);
     // the two programs behind the widget
@@ -6611,7 +6899,8 @@ static void FontAnswer(const JVal& m) {
 // as the menu opens and closes: away, at once
 static void ResetSettings(MenuUi& m) {
     auto& s = m.set;
-    s.on = s.shown = s.sure = false;
+    s.on = s.shown = s.sure = s.stepNav = false;
+    s.stepOver = -1;
     s.open = -1;
     for (auto& r : s.row) r.e.Jump(0);
     s.group.Visibility(Visibility::Collapsed);
@@ -7736,6 +8025,20 @@ static void BuildMenu() {
         if (k == VK::Escape && mm.action.asking) { e.Handled(true); EndAsking(); return; }
         if (k == VK::Escape) { e.Handled(true); CloseMenu(); return; }
         if (mm.editing) return;
+        // Position's pills, while they are out: left and right step the one under the pointer or the picked one
+        if (mm.set.on && mm.set.open == 1 && (k == VK::Left || k == VK::Right || k == VK::Up || k == VK::Down)) {
+            e.Handled(true);
+            auto& s = mm.set;
+            if (k == VK::Up || k == VK::Down) { s.stepKey = k == VK::Up && s.where ? 0 : 1; s.stepNav = true; }
+            else {
+                if (s.stepOver >= 0) s.stepKey = s.stepOver;
+                else s.stepNav = true;
+                if (s.stepKey == 0 && !s.where) s.stepKey = 1;
+                StepperStep(s.stepKey, k == VK::Right);
+            }
+            StepperRings();
+            return;
+        }
         if (k == VK::Left || k == VK::Right) {
             e.Handled(true);
             if (!g_dev.dgpu) mm.keyPill = 1;
@@ -7960,7 +8263,7 @@ static void DestroyMenu() {
 static void ApplyDevice(const JVal& m) {
     g_dev = ParseDevice(m);
     if (g_dev.hasLang && g_dev.lang != g_langPick) SetLanguage(g_dev.lang);
-    UpdateTooltip();
+    EachCopy([] { UpdateTooltip(); });
     if (!g_menu) return;
     RefreshMenu();
     LayoutMenu(MenuSettled());
@@ -7976,32 +8279,31 @@ static void OnPipeLine(std::wstring line) {
         g_lastStateLine = line;
     }
     if (!g_w) return;
-    if (t == L"state") { ApplyState(m); RefreshSettings(); }
+    if (t == L"state") { EachCopy([&] { ApplyState(m); }); RefreshSettings(); }
     else if (t == L"font") FontAnswer(m);
     else if (t == L"device") ApplyDevice(m);
     else if (t == L"reply") {
         if (m[L"cmd"].str() == L"diagnostics") CopiedDiagnostics(m[L"msg"].str() == L"copied");
     }
-    else if (t == L"snap") Snap();
-    else if (t == L"job") Enqueue(m[L"job"]);
+    else if (t == L"snap") EachCopy([] { Snap(); });
+    else if (t == L"job") EachCopy([&] { Enqueue(m[L"job"]); });
     else if (t == L"swipe") {                    // a swipe the helper saw (1 right, -1 left)
         PadSwipe(m[L"dir"].num(0) > 0);
     }
     else if (t == L"updates") {
         // the helper is about to ask Windows for approval: let the prompt come to the front
         if (m[L"widgetPhase"].str() == L"approve" && g_w->updates[L"widgetPhase"].str() != L"approve") AllowSetForegroundWindow(ASFW_ANY);
-        g_w->updates = m;
+        g_updatesNow = m;
+        EachCopy([&] { g_w->updates = m; });
         RefreshUpdates();
         RefreshAction();
     }
     else if (t == L"battery") {
-        g_w->battery = m;
-        g_w->batApplying = m[L"applying"].num(-1) >= 0;
+        EachCopy([&] { g_w->battery = m; g_w->batApplying = m[L"applying"].num(-1) >= 0; });
         RefreshBattery();
         RefreshAction();
         RefreshSettings();
-        UpdatePowerBar();
-        MaybeStartLimitWait();
+        EachCopy([] { UpdatePowerBar(); MaybeStartLimitWait(); });
     }
 }
 
@@ -8018,12 +8320,14 @@ static void RunKept() {
 
 static void OnConnectionChanged(bool) {
     if (!g_w) return;
-    UpdateGlyphTarget();
-    EnsureRendering();
-    UpdateTooltip();
+    EachCopy([] {
+        UpdateGlyphTarget();
+        EnsureRendering();
+        UpdateTooltip();
+        Render();
+    });
     RefreshMenu();
     RefreshSettings();
-    Render();
 }
 
 // ============================================================================================
@@ -8200,16 +8504,21 @@ static XamlRoot GetTaskbarXamlRoot(HWND hTaskbar) {
     return result;
 }
 
-// ---- which taskbar: the primary one, unless a full-screen app covers it ----
-// Every 1 s the watch thread checks whether the primary taskbar is covered (see TaskbarCovered). While it
-// is, the widget sits in a secondary taskbar on another display (Windows' "show my taskbar on all
-// displays"); when the full-screen app ends, or its display gets its taskbar back, it returns. A change
-// must hold for two checks in a row. If a secondary taskbar can't take the widget (no tray area), the
-// primary is used from then on.
-static std::atomic<HWND> g_targetTaskbar{nullptr};   // where the widget should be (null: primary)
-static std::atomic<bool> g_animateIn{false};      // the next injection is a move: animate in
-static std::atomic<HWND> g_currentTaskbar{nullptr};  // where it is
-static std::atomic<int> g_secondaryFails{0};
+// ---- which taskbars: see "where Orbit shows" ----
+// Windows has one taskbar on each display (with its own setting "show my taskbar on all displays"). The watch thread
+// works out which of them should have Orbit (MakePlan), and the taskbars' thread puts it there (ApplyPlan).
+// Smart: on the main display; while a full-screen app covers that one's taskbar, on the next display's that is free. It
+// is checked four times a second, and Orbit appears there at once. When the full-screen app ends, it is back on the main
+// display at once too, but full screen is often left for a moment only (Task View, another window, a look at the
+// desktop), so the other one stays kLinger longer: full screen again by then, and it never left.
+// A secondary taskbar that can't take it (no tray area) is left out after two tries.
+static constexpr double kLinger = 4000;              // ms
+static std::atomic<HWND> g_targetTaskbar{nullptr};   // where the first one goes (null: primary)
+static std::atomic<HWND> g_leadBar{nullptr};         // the leading one's taskbar
+static std::atomic<HWND> g_otherBar{nullptr};        // where one is staying on for a moment
+static std::atomic<bool> g_unsettled{false};         // some are still to go, or to come
+static std::atomic<bool> g_closely{false};           // Smart, with somewhere to go
+static std::atomic<bool> g_animateIn{false};         // the next one to join arrives: animate it in
 
 static void EnumTaskbars(std::vector<HWND>& primary, std::vector<HWND>& secondary) {
     struct L { std::vector<HWND>* p; std::vector<HWND>* s; } l{&primary, &secondary};
@@ -8233,6 +8542,7 @@ static HWND PrimaryTaskbar() {
     return p.empty() ? nullptr : p[0];
 }
 
+// where the first one goes
 static HWND FindTaskbarWnd() {
     HWND t = g_targetTaskbar.load();
     if (t && IsWindow(t)) return t;
@@ -8281,20 +8591,108 @@ static bool TaskbarCovered(HWND taskbar) {
     return s.covered;
 }
 
-static HWND PickTaskbar() {
+// what Windows calls the displays these taskbars are on
+static std::vector<Display> ReadDisplays(std::vector<HWND> const& bars) {
+    std::vector<Display> v;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+    UINT32 np = 0, nm = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) == ERROR_SUCCESS) {
+        paths.resize(np);
+        modes.resize(nm);
+        if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr) != ERROR_SUCCESS) np = 0;
+        paths.resize(np);
+    }
+    for (HWND h : bars) {
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        Display d{h, mi.szDevice, L"", false};
+        for (auto& p : paths) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME src{};
+            src.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(src), p.sourceInfo.adapterId, p.sourceInfo.id};
+            if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS || wcscmp(src.viewGdiDeviceName, mi.szDevice)) continue;
+            DISPLAYCONFIG_TARGET_DEVICE_NAME t{};
+            t.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(t), p.targetInfo.adapterId, p.targetInfo.id};
+            if (DisplayConfigGetDeviceInfo(&t.header) != ERROR_SUCCESS) continue;
+            if (*t.monitorDevicePath) d.id = t.monitorDevicePath;
+            d.name = t.monitorFriendlyDeviceName;
+            d.builtIn = t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL || t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED ||
+                        t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS || t.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
+            break;
+        }
+        if (d.name.empty()) d.name = d.id.substr(d.id.find_last_of(L'\\') + 1).substr(0, 24);
+        v.push_back(d);
+    }
+    // two alike: numbered
+    for (size_t i = 0; i < v.size(); i++) {
+        int same = 0, at = 0;
+        for (size_t k = 0; k < v.size(); k++) if (v[k].name == v[i].name && v[k].builtIn == v[i].builtIn) { same++; if (k <= i) at++; }
+        if (same > 1 && at > 1) v[i].name += L" (" + std::to_wstring(at) + L")";
+    }
+    return v;
+}
+
+struct Plan {
+    std::vector<HWND> want, covered;       // the taskbars to be on; those under a full-screen app
+    HWND pick = nullptr;                   // the leading one's
+    bool smart = false, chosen = false;
+    std::wstring displays;
+};
+static bool Same(Plan const& a, Plan const& b) { return a.want == b.want && a.covered == b.covered && a.pick == b.pick && a.smart == b.smart && a.displays == b.displays; }
+
+static Plan MakePlan() {
+    Plan plan;
+    plan.chosen = g_chosen.exchange(false);
     std::vector<HWND> p, s;
     EnumTaskbars(p, s);
-    HWND primary = p.empty() ? nullptr : p[0];
-    if (!primary || !g_followFullscreen || s.empty() || g_secondaryFails >= 2) return primary;
-    if (!TaskbarCovered(primary)) return primary;
-    HWND cur = g_currentTaskbar.load();
-    HWND best = nullptr;
-    for (HWND h : s) {
-        if (!IsWindowVisible(h) || TaskbarCovered(h)) continue;
-        if (h == cur) return h;                                     // already on a good one: stay
-        if (!best) best = h;
+    if (p.empty()) return plan;
+    HWND primary = p[0];
+    // the others from left to right; one on a thread of its own couldn't share anything with the rest
+    std::vector<HWND> bars{primary};
+    auto left = [](HWND h) { RECT r{}; GetWindowRect(h, &r); return r.left; };
+    std::sort(s.begin(), s.end(), [&](HWND a, HWND b) { return left(a) < left(b); });
+    {
+        std::lock_guard<std::mutex> lk(g_displayMutex);
+        for (HWND h : s)
+            if (IsWindowVisible(h) && !g_noPlace.count(h) && GetWindowThreadProcessId(h, nullptr) == GetWindowThreadProcessId(primary, nullptr)) bars.push_back(h);
     }
-    return best ? best : primary;
+    static std::wstring known;                         // read again only when they change
+    std::wstring now;
+    for (HWND h : bars) {
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        now += std::to_wstring((ULONG_PTR)h) + mi.szDevice + std::to_wstring(mi.rcMonitor.left) + L"," + std::to_wstring(mi.rcMonitor.right) + L"|";
+    }
+    if (now != known) {
+        auto d = ReadDisplays(bars);
+        std::lock_guard<std::mutex> lk(g_displayMutex);
+        g_displays = d;
+        known = now;
+    }
+    plan.displays = known;
+    std::wstring mainId;
+    HWND main = primary;
+    for (auto& d : Displays(mainId)) if (d.id == mainId) main = d.bar;
+
+    int shows = g_shows;
+    plan.smart = shows == kSmart;
+    plan.pick = main;
+    g_closely = plan.smart && bars.size() > 1;
+    if (shows == kAll) { plan.want = bars; return plan; }
+    if (g_closely) {
+        for (HWND h : bars) if (TaskbarCovered(h)) plan.covered.push_back(h);
+        auto free = [&](HWND h) { return std::find(plan.covered.begin(), plan.covered.end(), h) == plan.covered.end(); };
+        if (!free(main)) {
+            // where it is already, or still is, before any other
+            std::vector<HWND> order{g_leadBar.load(), g_otherBar.load()};
+            order.insert(order.end(), bars.begin(), bars.end());
+            for (HWND h : order) if (h && std::find(bars.begin(), bars.end(), h) != bars.end() && free(h)) { plan.pick = h; break; }
+        }
+    }
+    plan.want = {plan.pick};
+    return plan;
 }
 
 using RunProc = void(WINAPI*)(void*);
@@ -8383,7 +8781,7 @@ static void PlaceBackup() {
     }
     double right = 420;
     RECT bar, tray;
-    HWND h = g_currentTaskbar.load(), t = h ? FindWindowEx(h, nullptr, L"TrayNotifyWnd", nullptr) : nullptr;
+    HWND h = w.bar, t = h ? FindWindowEx(h, nullptr, L"TrayNotifyWnd", nullptr) : nullptr;
     if (t && GetWindowRect(h, &bar) && GetWindowRect(t, &tray) && tray.left > bar.left && tray.right > tray.left)
         right = (bar.right - tray.left) / w.xamlRoot.RasterizationScale() + 8;
     w.root.HorizontalAlignment(HorizontalAlignment::Right);
@@ -8392,6 +8790,53 @@ static void PlaceBackup() {
 }
 
 static std::atomic<bool> g_attached{false};
+static void WINAPI InjectProc(void*);
+static DispatcherTimer g_placeTimer{nullptr};        // another place was picked: they move a moment after the last step
+int g_placing = 0;                            // 1 picked, 2 folded away, on its way to the new place
+
+static Widget* CopyOn(HWND bar) {
+    for (auto& c : g_copies) if (c->bar == bar) return c.get();
+    return nullptr;
+}
+
+// after any change: what the watch thread needs to know
+static void NoteCopies() {
+    g_attached = !g_copies.empty();
+    g_leadBar = g_lead ? g_lead->bar : nullptr;
+    HWND other = nullptr;
+    for (auto& c : g_copies) if (c->leaveAt > 0) { other = c->bar; g_unsettled = true; }
+    g_otherBar = other;
+}
+
+static void SetLead(Widget* w) {
+    if (w == g_lead) return;
+    DestroyMenu();                                     // it belongs to the taskbar it was opened from
+    g_lead = g_w = w;
+    NoteCopies();
+}
+
+// out of its place in the tray, which gets its column back
+static void Unplace(Widget& w) {
+    if (!w.parent) return;
+    if (w.sizeToken) w.parent.SizeChanged(w.sizeToken);
+    w.sizeToken = {};
+    if (auto sp = w.parent.try_as<Controls::StackPanel>(); sp && w.orientToken)
+        sp.UnregisterPropertyChangedCallback(Controls::StackPanel::OrientationProperty(), w.orientToken);
+    w.orientToken = 0;
+    auto kids = w.parent.Children();
+    uint32_t idx;
+    if (kids.IndexOf(w.root, idx)) kids.RemoveAt(idx);
+    if (auto grid = w.parent.try_as<Controls::Grid>(); grid && w.column) {
+        auto cols = grid.ColumnDefinitions();
+        if (cols.IndexOf(w.column, idx)) {
+            cols.RemoveAt(idx);
+            for (auto& [fe, c] : w.shifted)            // unless Windows has moved it since
+                if (Controls::Grid::GetColumn(fe) == c) Controls::Grid::SetColumn(fe, c - 1);
+        }
+    }
+    w.column = nullptr;
+    w.shifted.clear();
+}
 
 static void RemoveWidget() {
     if (!g_w) return;
@@ -8400,55 +8845,149 @@ static void RemoveWidget() {
         if (w.rendering) Media::CompositionTarget::Rendering(w.renderToken);
         w.rendering = false;
         if (w.glyphPulse) { w.glyphPulse.Stop(); w.glyphPulse = nullptr; }
-        if (w.moveTimer) { w.moveTimer.Stop(); w.moveTimer = nullptr; }
         if (w.root && w.tapToken) w.root.Tapped(w.tapToken);
         if (w.root && w.rightTapToken) w.root.RightTapped(w.rightTapToken);
-        if (w.parent) {
-            if (w.sizeToken) w.parent.SizeChanged(w.sizeToken);
-            if (auto sp = w.parent.try_as<Controls::StackPanel>(); sp && w.orientToken)
-                sp.UnregisterPropertyChangedCallback(Controls::StackPanel::OrientationProperty(), w.orientToken);
-            w.orientToken = 0;
-            auto kids = w.parent.Children();
-            uint32_t idx;
-            if (kids.IndexOf(w.root, idx)) kids.RemoveAt(idx);
-            if (auto grid = w.parent.try_as<Controls::Grid>(); grid && w.column) {
-                auto cols = grid.ColumnDefinitions();
-                if (cols.IndexOf(w.column, idx)) {
-                    cols.RemoveAt(idx);
-                    for (auto& [fe, c] : w.shifted)          // unless Windows has moved it since
-                        if (Controls::Grid::GetColumn(fe) == c) Controls::Grid::SetColumn(fe, c - 1);
-                }
-            }
-        }
+        Unplace(w);
     } catch (...) {
         Wh_Log(L"remove: exception");
     }
-    DestroyMenu();
-    g_w.reset();
-    g_attached = false;
-    Wh_Log(L"widget removed");
-}
-
-// a secondary taskbar couldn't take the widget: give up on secondaries after two tries
-static void InjectFailedOn(HWND h) {
-    if (h && h != PrimaryTaskbar()) {
-        g_secondaryFails++;
-        g_targetTaskbar = nullptr;
-        Wh_Log(L"secondary taskbar has no place for the widget (%d)", g_secondaryFails.load());
+    if (Leads()) DestroyMenu();
+    bool led = Leads();
+    std::erase_if(g_copies, [&w](auto& c) { return c.get() == &w; });
+    if (led) {
+        g_lead = g_copies.empty() ? nullptr : g_copies[0].get();
+        for (auto& c : g_copies) if (c->leaveAt == 0) { g_lead = c.get(); break; }
     }
+    g_w = g_lead;
+    if (g_copies.empty()) {
+        if (g_placeTimer) { g_placeTimer.Stop(); g_placeTimer = nullptr; }
+        g_placing = 0;
+    }
+    NoteCopies();
+    Wh_Log(L"widget removed (%d left)", (int)g_copies.size());
+}
+static void RemoveAll() { while (!g_copies.empty()) { On on(g_copies.back().get()); RemoveWidget(); } }
+
+// a secondary taskbar couldn't take the widget: left out after two tries
+static void InjectFailedOn(HWND h) {
+    if (!h || h == PrimaryTaskbar()) return;
+    static std::map<HWND, int> fails;
+    if (++fails[h] < 2) return;
+    fails.erase(h);
+    std::lock_guard<std::mutex> lk(g_displayMutex);
+    g_noPlace.insert(h);
+    Wh_Log(L"a secondary taskbar has no place for the widget");
 }
 
-// the taskbar the widget is in now (for removing it)
+// a taskbar with the widget in it (for running something on their thread)
 static HWND CurrentTaskbarWnd() {
-    HWND c = g_currentTaskbar.load();
+    HWND c = g_leadBar.load();
     return c && IsWindow(c) ? c : FindTaskbarWnd();
 }
 
-static void WINAPI InjectProc(void*) {
-    if (g_unloading || g_w) return;
+// w.root into the tray, at the place that is picked
+static const wchar_t* Place(Widget& w, Controls::Panel const& panel) {
+    // beforeTrayIcons: the very first slot of the tray (left of the ^ arrow and the icons)
+    const wchar_t* targetName = g_position == L"beforeClock"           ? L"NotificationCenterButton"
+                                : g_position == L"beforeQuickSettings" ? L"ControlCenterButton"
+                                                                       : L"(first)";
+    FrameworkElement target{nullptr};
+    auto kids = panel.Children();
+    for (auto k : kids)
+        if (auto fe = k.try_as<FrameworkElement>(); fe && fe.Name() == targetName) target = fe;
+    // a taskbar without Wi-Fi and volume (every one but the main one's): left of its clock then
+    if (!target && g_position == L"beforeQuickSettings")
+        for (auto k : kids)
+            if (auto fe = k.try_as<FrameworkElement>(); fe && fe.Name() == L"NotificationCenterButton") target = fe;
+    if (w.backup) {
+        if (auto grid = panel.try_as<Controls::Grid>()) {
+            Controls::Grid::SetColumnSpan(w.root, std::max<int>(1, grid.ColumnDefinitions().Size()));
+            Controls::Grid::SetRowSpan(w.root, std::max<int>(1, grid.RowDefinitions().Size()));
+        }
+        PlaceBackup();
+        kids.Append(w.root);
+    } else if (auto grid = panel.try_as<Controls::Grid>()) {
+        int col = target ? Controls::Grid::GetColumn(target) : 0;
+        for (auto k : kids) {
+            auto fe = k.try_as<FrameworkElement>();
+            if (!fe) continue;
+            int c = Controls::Grid::GetColumn(fe);
+            if (c >= col) { Controls::Grid::SetColumn(fe, c + 1); w.shifted.push_back({fe, c + 1}); }
+        }
+        w.column = Controls::ColumnDefinition();
+        w.column.Width(GridLengthHelper::Auto());
+        auto cols = grid.ColumnDefinitions();
+        if ((int)cols.Size() >= col) cols.InsertAt(col, w.column);
+        else cols.Append(w.column);
+        w.columnIndex = col;
+        Controls::Grid::SetColumn(w.root, col);
+        Controls::Grid::SetRowSpan(w.root, std::max<int>(1, grid.RowDefinitions().Size()));
+        kids.Append(w.root);
+    } else {
+        uint32_t idx = 0;
+        if (!target || !kids.IndexOf(target, idx)) idx = 0;
+        kids.InsertAt(idx, w.root);
+    }
+    w.parent = panel;
+    w.placedAt = NowMs();
+    w.sizeToken = panel.SizeChanged([p = &w](auto&&, auto&&) {
+        if (Here(p)) { On on(p); Layout(); }
+    });
+    // moved to another edge: the tray turns, and the widget with it, before anything is measured
+    if (auto sp = panel.try_as<Controls::StackPanel>())
+        w.orientToken = sp.RegisterPropertyChangedCallback(Controls::StackPanel::OrientationProperty(), [p = &w](auto&&, auto&&) {
+            try { if (Here(p)) { On on(p); Layout(); } } catch (...) { Wh_Log(L"turning: exception"); }
+        });
+    return targetName;
+}
+
+// Another place in the tray was picked: they fold away and come out there, a moment after the last step. The menu stays.
+static void PlaceSoon() {
+    if (g_copies.empty()) return;
+    if (g_placeTimer) g_placeTimer.Stop();
+    g_placeTimer = DispatcherTimer();
+    g_placing = std::max(g_placing, 1);
+    g_placeTimer.Interval(std::chrono::milliseconds(700));
+    g_placeTimer.Tick([](auto&&, auto&&) {
+        if (!g_placeTimer) return;
+        g_placeTimer.Stop();
+        if (g_placing == 1) {
+            g_placing = 2;
+            EachCopy([] { if (!g_w->leaving) { g_w->appear.Set(0, 420, InOutSine); EnsureRendering(); } });
+            g_placeTimer.Interval(std::chrono::milliseconds((int)(440 * AnimScale()) + 1));
+            g_placeTimer.Start();
+            return;
+        }
+        g_placing = 0;
+        g_placeTimer = nullptr;
+        EachCopy([] {
+            auto& w = *g_w;
+            if (w.leaving) return;
+            try {
+                auto panel = w.parent;
+                Unplace(w);
+                Place(w, panel);
+                w.appear.Set(1, 600, InOutSine);
+                EnsureRendering();
+                Layout();
+            } catch (...) {
+                Wh_Log(L"placing: exception");
+                HWND h = w.bar;
+                RemoveWidget();
+                InjectProc(h);
+            }
+        });
+        RefreshSettings();
+    });
+    g_placeTimer.Start();
+}
+
+// puts one in the taskbar at (null: the first one's)
+static void WINAPI InjectProc(void* at) {
+    HWND hTaskbar = at ? (HWND)at : FindTaskbarWnd();
+    if (g_unloading || !hTaskbar || CopyOn(hTaskbar)) return;
+    Widget* made = nullptr;
     try {
-        HWND hTaskbar = FindTaskbarWnd();
-        if (!hTaskbar) return;
         g_attachFail = "taskband";
         XamlRoot xr = GetTaskbarXamlRoot(hTaskbar);
         if (!xr) { InjectFailedOn(hTaskbar); return; }
@@ -8460,64 +8999,19 @@ static void WINAPI InjectProc(void*) {
         if (!panel) { InjectFailedOn(hTaskbar); return; }
         g_attachFail = "error";
 
-        // beforeTrayIcons: the very first slot of the tray (left of the ^ arrow and the icons)
-        const wchar_t* targetName = g_position == L"beforeClock"           ? L"NotificationCenterButton"
-                                    : g_position == L"beforeQuickSettings" ? L"ControlCenterButton"
-                                                                           : L"(first)";
-        FrameworkElement target{nullptr};
-        auto kids = panel.Children();
-        for (auto k : kids)
-            if (auto fe = k.try_as<FrameworkElement>(); fe && fe.Name() == targetName) target = fe;
-
-        g_w = std::make_unique<Widget>();
-        auto& w = *g_w;
+        g_copies.push_back(std::make_unique<Widget>());
+        made = g_copies.back().get();
+        if (!g_lead) g_lead = made;
+        On on(made);
+        auto& w = *made;
         w.xamlRoot = xr;
         w.backup = backup;
         w.bar = hTaskbar;
         Build(w);
-        // moving here from another display: grow in; otherwise just be there
+        // arriving on another display: grow in; otherwise just be there
         if (g_animateIn.exchange(false) && AnimScale() > 0) { w.appear.Jump(0); w.appear.Set(1, 800, InOutSine); EnsureRendering(); }
         else w.appear.Jump(1);
-
-        if (backup) {
-            g_currentTaskbar = hTaskbar;
-            if (auto grid = panel.try_as<Controls::Grid>()) {
-                Controls::Grid::SetColumnSpan(w.root, std::max<int>(1, grid.ColumnDefinitions().Size()));
-                Controls::Grid::SetRowSpan(w.root, std::max<int>(1, grid.RowDefinitions().Size()));
-            }
-            PlaceBackup();
-            kids.Append(w.root);
-        } else if (auto grid = panel.try_as<Controls::Grid>()) {
-            int col = target ? Controls::Grid::GetColumn(target) : 0;
-            for (auto k : kids) {
-                auto fe = k.try_as<FrameworkElement>();
-                if (!fe) continue;
-                int c = Controls::Grid::GetColumn(fe);
-                if (c >= col) { Controls::Grid::SetColumn(fe, c + 1); w.shifted.push_back({fe, c + 1}); }
-            }
-            w.column = Controls::ColumnDefinition();
-            w.column.Width(GridLengthHelper::Auto());
-            auto cols = grid.ColumnDefinitions();
-            if ((int)cols.Size() >= col) cols.InsertAt(col, w.column);
-            else cols.Append(w.column);
-            w.columnIndex = col;
-            Controls::Grid::SetColumn(w.root, col);
-            Controls::Grid::SetRowSpan(w.root, std::max<int>(1, grid.RowDefinitions().Size()));
-            kids.Append(w.root);
-        } else {
-            uint32_t idx = 0;
-            if (!target || !kids.IndexOf(target, idx)) idx = 0;
-            kids.InsertAt(idx, w.root);
-        }
-        w.parent = panel;
-        w.sizeToken = panel.SizeChanged([](auto&&, auto&&) {
-            if (g_w) Layout();
-        });
-        // moved to another edge: the tray turns, and the widget with it, before anything is measured
-        if (auto sp = panel.try_as<Controls::StackPanel>())
-            w.orientToken = sp.RegisterPropertyChangedCallback(Controls::StackPanel::OrientationProperty(), [](auto&&, auto&&) {
-                try { if (g_w) Layout(); } catch (...) { Wh_Log(L"turning: exception"); }
-            });
+        const wchar_t* where = Place(w, panel);
         {
             std::lock_guard<std::mutex> lk(g_dispatcherMutex);
             g_dispatcher = panel.Dispatcher();
@@ -8537,6 +9031,7 @@ static void WINAPI InjectProc(void*) {
             JVal dev;
             if (!dl.empty() && ParseJson(dl, dev)) g_dev = ParseDevice(dev);
         }
+        w.updates = g_updatesNow;
         JVal st;
         if (!last.empty() && ParseJson(last, st)) ApplyState(st);
         {
@@ -8560,52 +9055,112 @@ static void WINAPI InjectProc(void*) {
         }
         UpdateTooltip();
         Render();
-        g_attached = true;
-        g_currentTaskbar = hTaskbar;
-        RunKept();
-        SetProblem(backup ? "backup" : "none");
-        Wh_Log(L"widget injected (%s, parent is a %s)", backup ? L"backup spot" : targetName, panel.try_as<Controls::Grid>() ? L"Grid" : L"Panel");
+        NoteCopies();
+        if (g_copies.size() == 1) RunKept();
+        SetProblem(std::any_of(g_copies.begin(), g_copies.end(), [](auto& c) { return c->backup; }) ? "backup" : "none");
+        Wh_Log(L"widget injected (%s, parent is a %s, %d in all)", backup ? L"backup spot" : where, panel.try_as<Controls::Grid>() ? L"Grid" : L"Panel", (int)g_copies.size());
+        return;
     } catch (winrt::hresult_error const& e) {
         Wh_Log(L"inject failed: %08X %s", (unsigned)e.code(), e.message().c_str());
-        if (g_w) RemoveWidget();
     } catch (...) {
         Wh_Log(L"inject failed");
-        if (g_w) RemoveWidget();
     }
+    if (made && Here(made)) { On on(made); RemoveWidget(); }
+    InjectFailedOn(hTaskbar);
 }
 
-// leave the taskbar and join it again: its place changed
-static void Reattach() {
-    RemoveWidget();
-    if (g_symbols == 0 && !g_paused) InjectProc(nullptr);
-}
-
-// on the taskbar thread: is the widget still in the live taskbar? (the taskbar can be re-created)
-static void CheckAttached() {
-    if (!g_w) return;
-    bool ok = false;
-    try {
-        ok = g_w->root.IsLoaded() && g_w->root.XamlRoot() != nullptr;
-    } catch (...) {
-    }
-    if (!ok) {
-        Wh_Log(L"widget detached from the taskbar, re-injecting");
-        RemoveWidget();
-        InjectProc(nullptr);
-    } else {
-        try {                                            // left to right, or top to bottom: nothing turns
-            RECT r{};
-            Edge was = g_w->edge;
-            bool lay = g_w->sideways;
-            FindEdge(*g_w, r, BarThickness(*g_w, r) > 0);
-            if (g_w->edge != was || g_w->sideways != lay) Layout();
-            if (g_w->backup) PlaceBackup();
-        } catch (...) {}
-        if (!g_connected && !g_w->warn) {                // has the helper been gone long enough to warn about?
-            UpdateGlyphTarget();
-            if (g_w->warn) EnsureRendering();
+// On the taskbars' thread: Orbit onto the taskbars it should be on, and off the others.
+static void ApplyPlan(Plan const& p) {
+    if (g_unloading) return;
+    if (g_copies.empty()) { g_unsettled = false; return; }       // the first one: see WatchThread
+    double now = NowMs();
+    auto wanted = [&](HWND h) { return std::find(p.want.begin(), p.want.end(), h) != p.want.end(); };
+    bool later = false;
+    // the new ones first, so that Orbit is never nowhere
+    static double failedAt = -1e9;
+    bool any = false;
+    for (HWND h : p.want) {
+        Widget* w = CopyOn(h);
+        if (!w && now - failedAt < 5000) { later = true; continue; }
+        if (!w) {
+            g_animateIn = true;
+            InjectProc(h);
+            g_animateIn = false;
+            w = CopyOn(h);
+            if (!w) { failedAt = now; later = true; continue; }
         }
+        any = true;
+        w->leaveAt = 0;
+        if (!w->leaving) continue;
+        w->leaving = false;                            // turned round on its way out
+        On on(w);
+        w->appear.Set(1, 500, InOutSine);
+        EnsureRendering();
     }
+    bool open = g_menu && g_menu->open;
+    if (any) EachCopy([&] {
+        auto& w = *g_w;
+        if (wanted(w.bar)) return;
+        if (w.leaveAt == 0) w.leaveAt = now + (p.smart && !p.chosen ? kLinger : 0);
+        bool gone = !IsWindow(w.bar) || !IsWindowVisible(w.bar);      // its display was unplugged
+        if (!gone && open && Leads()) return;          // not from under its own menu
+        bool unseen = gone || std::find(p.covered.begin(), p.covered.end(), w.bar) != p.covered.end();
+        if (!unseen && (w.leaving || now < w.leaveAt)) return;
+        if (unseen || AnimScale() == 0) { RemoveWidget(); return; }
+        w.leaving = true;
+        w.appear.Set(0, 600, InOutSine);
+        EnsureRendering();
+    });
+    if (Widget* best = CopyOn(p.pick); best && !open && (!g_lead || !wanted(g_lead->bar))) SetLead(best);
+    // only now: the watch thread looks at it while this runs
+    g_unsettled = later || std::any_of(g_copies.begin(), g_copies.end(), [](auto& c) { return c->leaveAt > 0; });
+    NoteCopies();
+    RefreshSettings();                                 // the displays there are
+}
+
+// leave the taskbars and join them again
+static void Reattach() {
+    HWND lead = g_lead ? g_lead->bar : nullptr;
+    std::vector<HWND> bars;
+    for (auto& c : g_copies) if (c->leaveAt == 0) bars.push_back(c->bar);
+    RemoveAll();
+    if (g_symbols != 0 || g_paused) return;
+    for (HWND h : bars) InjectProc(h);
+    if (bars.empty()) InjectProc(nullptr);
+    if (Widget* w = CopyOn(lead)) SetLead(w);
+}
+
+// on the taskbars' thread: are they still in their live taskbars? (a taskbar can be re-created)
+static void CheckAttached() {
+    EachCopy([] {
+        bool ok = false;
+        try {
+            bool in = g_w->root.IsLoaded();
+            if (!in && NowMs() - g_w->placedAt < 2000) return;         // only just put there
+            ok = in && g_w->root.XamlRoot() != nullptr;
+        } catch (...) {
+        }
+        if (!ok) {
+            Wh_Log(L"widget detached from the taskbar, re-injecting");
+            HWND h = g_w->bar;
+            RemoveWidget();
+            if (IsWindow(h)) InjectProc(h);
+            g_unsettled = true;
+        } else {
+            try {                                            // left to right, or top to bottom: nothing turns
+                RECT r{};
+                Edge was = g_w->edge;
+                bool lay = g_w->sideways;
+                FindEdge(*g_w, r, BarThickness(*g_w, r) > 0);
+                if (g_w->edge != was || g_w->sideways != lay) Layout();
+                if (g_w->backup) PlaceBackup();
+            } catch (...) {}
+            if (!g_connected && !g_w->warn) {                // has the helper been gone long enough to warn about?
+                UpdateGlyphTarget();
+                if (g_w->warn) EnsureRendering();
+            }
+        }
+    });
 }
 
 // "Try again", from the notification or the menu: everything from the start, the other ways included
@@ -8613,17 +9168,34 @@ static void RetryAttach() {
     Wh_Log(L"trying again");
     GuardClear();
     g_paused = false;
-    g_secondaryFails = 0;
+    { std::lock_guard<std::mutex> lk(g_displayMutex); g_noPlace.clear(); }
+    g_chosen = true;
     g_useFallback = true;
     if (g_symbols != 0) g_symbols = HookTaskbarDllSymbols();
-    if (g_attached && g_w && g_w->backup)
-        if (HWND h = CurrentTaskbarWnd()) RunFromWindowThread(h, [](void*) { RemoveWidget(); }, nullptr);
+    if (g_attached)
+        if (HWND h = CurrentTaskbarWnd()) RunFromWindowThread(h, [](void*) { EachCopy([] { if (g_w->backup) RemoveWidget(); }); }, nullptr);
 }
 
 static void WatchThread() {
-    HWND pendingPick = nullptr;
-    int stable = 0, tick = 0, tries = 0, wait = 0;
-    while (WaitForSingleObject(g_stopEvent, 1000) == WAIT_TIMEOUT && !g_unloading) {
+    int tick = 0, tries = 0, wait = 0;
+    double second = 0;
+    Plan last;
+    while (!g_unloading) {
+        bool closely = g_attached && (g_closely || g_unsettled);
+        HANDLE ev[2] = {g_stopEvent, g_kickEvent};
+        DWORD woke = WaitForMultipleObjects(2, ev, FALSE, closely ? 250 : 1000);
+        if (woke == WAIT_OBJECT_0 || g_unloading) break;
+        if (g_attached) {
+            Plan p = MakePlan();
+            if (g_unsettled || p.chosen || !Same(p, last)) {
+                if (p.pick != last.pick) Wh_Log(L"on %d taskbar(s), %d covered", (int)p.want.size(), (int)p.covered.size());
+                last = p;
+                g_unsettled = true;                               // until ApplyPlan says it is done: the next look comes soon
+                PostToUi([p] { ApplyPlan(p); });
+            }
+        } else last = {};
+        if (NowMs() - second < 950) continue;                      // the rest once a second
+        second = NowMs();
         if (g_guardAt != 0 && NowMs() - g_guardAt > 10000) GuardClear();
         if (g_retry.exchange(false)) { RetryAttach(); tries = wait = 0; }
         if (!g_attached) {
@@ -8641,6 +9213,7 @@ static void WatchThread() {
             }
             if (tries == 10) g_useFallback = true;
             if (tries == 1 || tries == 10) GuardMark();
+            g_targetTaskbar = MakePlan().pick;
             if (HWND h = FindTaskbarWnd()) {
                 RunFromWindowThread(h, InjectProc, nullptr);
                 if (!g_attached && tries >= 20) SetProblem(g_attachFail);
@@ -8649,23 +9222,6 @@ static void WatchThread() {
         }
         tries = wait = 0;
         if (++tick % 2 == 0) PostToUi([] { CheckAttached(); });
-        // full screen on the widget's display: move to another display's taskbar (and back)
-        HWND pick = PickTaskbar(), cur = g_currentTaskbar.load();
-        if (!pick || pick == cur) { stable = 0; continue; }
-        stable = pick == pendingPick ? stable + 1 : 1;
-        pendingPick = pick;
-        if (stable < 2) continue;
-        stable = 0;
-        Wh_Log(L"moving the widget to the %s taskbar", pick == PrimaryTaskbar() ? L"primary" : L"secondary");
-        g_targetTaskbar = pick == PrimaryTaskbar() ? nullptr : pick;
-        // leave: shrink and fade on the old taskbar (350 ms), then arrive growing on the new one
-        PostToUi([] {
-            if (g_w && AnimScale() > 0) { g_w->appear.Set(0, 600, InOutSine); EnsureRendering(); }
-        });
-        if (WaitForSingleObject(g_stopEvent, 640) != WAIT_TIMEOUT || g_unloading) break;
-        if (cur && IsWindow(cur)) RunFromWindowThread(cur, [](void*) { RemoveWidget(); }, nullptr);
-        g_animateIn = true;
-        if (HWND h = FindTaskbarWnd()) RunFromWindowThread(h, InjectProc, nullptr);
     }
 }
 
@@ -8686,6 +9242,8 @@ BOOL Wh_ModInit() {
 void Wh_ModAfterInit() {
     g_stopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
     g_sendEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    g_kickEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    g_targetTaskbar = MakePlan().pick;
     if (HWND h = FindTaskbarWnd(); h && g_symbols == 0 && !g_paused && !WindowsEnding()) {
         GuardMark();
         RunFromWindowThread(h, InjectProc, nullptr);
@@ -8702,8 +9260,8 @@ void Wh_ModBeforeUninit() {
     if (g_pipeThread.joinable()) g_pipeThread.join();
     if (g_setupThread.joinable()) g_setupThread.join();
     if (g_guardAt != 0) GuardClear();             // unloaded cleanly
-    if (g_w) {
-        if (HWND h = CurrentTaskbarWnd()) RunFromWindowThread(h, [](void*) { RemoveWidget(); }, nullptr);
+    if (g_attached) {
+        if (HWND h = CurrentTaskbarWnd()) RunFromWindowThread(h, [](void*) { RemoveAll(); }, nullptr);
     }
     {
         std::lock_guard<std::mutex> lk(g_dispatcherMutex);
@@ -8715,7 +9273,8 @@ void Wh_ModUninit() {
     Wh_Log(L"uninit");
     if (g_stopEvent) CloseHandle(g_stopEvent);
     if (g_sendEvent) CloseHandle(g_sendEvent);
-    g_stopEvent = g_sendEvent = nullptr;
+    if (g_kickEvent) CloseHandle(g_kickEvent);
+    g_stopEvent = g_sendEvent = g_kickEvent = nullptr;
 }
 
 void Wh_ModSettingsChanged() {
@@ -8726,4 +9285,5 @@ void Wh_ModSettingsChanged() {
             [](void*) { Reattach(); },
             nullptr);
     }
+    Kick();
 }

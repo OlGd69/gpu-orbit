@@ -99,7 +99,7 @@ installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubun
 
 Install the file from [Releases](../../releases), then open Orbit Setup. On GNOME, log out and back in afterwards so the extension shows up.
 
-Settings > Position moves it. On Plasma it can go in one panel or several, and with Smart on it shows on one screen at a time and moves to the next while an app is full screen. On GNOME you
+Settings > Position moves it. On Windows and Plasma it can be on one screen or several, and with Smart on it shows on one at a time and moves to the next while an app is full screen. On GNOME you
 pick a place in the top bar. If you use more than one desktop, Orbit asks where it should go the first time you log in to each, and can keep their menus the same.
 
 If you dual boot, turn on Dual boot in the setup and both systems will share the charge limit and battery history.

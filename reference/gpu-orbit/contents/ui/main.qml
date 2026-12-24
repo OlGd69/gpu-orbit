@@ -470,8 +470,9 @@ PlasmoidItem {
     property bool folded: false
     onShownChanged: if (shown) folded = false
     Plasmoid.status: folded ? PlasmaCore.Types.HiddenStatus : PlasmaCore.Types.ActiveStatus
-    property var coveredNow: []          // the screens a full-screen window covers, once seen twice in a row
-    property string coveredNext: "[]"
+    property var coveredNow: []          // the screens a full-screen window covers
+    property double goAt: 0              // no longer the one picked: when this copy goes (see Smart.stay)
+    property string smartKey: ""         // what Smart was told to do, as last looked at
     TaskManager.VirtualDesktopInfo { id: desktops }
     TaskManager.TasksModel {
         id: tasks
@@ -495,19 +496,22 @@ PlasmoidItem {
             windows.push({ active: !!tasks.data(x, T.IsActive), full: !!tasks.data(x, T.IsFullScreen), min: !!tasks.data(x, T.IsMinimized), geo: tasks.data(x, T.ScreenGeometry) })
         }
         const screens = Array.from(Qt.application.screens).map(s => ({ name: s.name, x: s.virtualX, y: s.virtualY, width: s.width, height: s.height }))
-        const cov = Smart.covered(windows, screens, coveredNow), k = JSON.stringify(cov)
-        if (k === coveredNext && k !== JSON.stringify(coveredNow)) coveredNow = cov
-        coveredNext = k
+        const cov = Smart.covered(windows, screens, coveredNow)
+        if (JSON.stringify(cov) !== JSON.stringify(coveredNow)) coveredNow = cov
+        const key = [m, primary, copiesKey].join("|"), asked = key !== smartKey
+        smartKey = key
         const id = Smart.pick(all, screens.map(s => s.name), primary, m.slice(6), coveredNow), want = id === "" ? homeCopy : id === copyId
-        if (want === shown) return
-        shown = want
-        console.warn("GPU Orbit: " + (want ? "showing" : "stepping aside") + " (Smart, covered: " + (coveredNow.join(" ") || "none") + ")")
+        const now = Smart.stay(shown, want, cov.indexOf(screenName) >= 0, asked, goAt, Date.now())
+        goAt = now[1]
+        if (now[0] === shown) return
+        shown = now[0]
+        console.warn("GPU Orbit: " + (shown ? "showing" : "stepping aside") + " (Smart, covered: " + (coveredNow.join(" ") || "none") + ")")
     }
     property real screenX: 0
     property real screenY: 0
     property real screenW: 0
     property real screenH: 0
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: root.checkFullscreen() }
+    Timer { interval: root.smart ? 250 : 1000; running: true; repeat: true; onTriggered: root.checkFullscreen() }
 
     // ---------- problems (batches 27-30) ----------
     // Something that should work and doesn't, once it has lasted 15 s: G-Helper not running, the GPU
