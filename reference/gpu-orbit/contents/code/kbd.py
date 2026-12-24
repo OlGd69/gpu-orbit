@@ -10,7 +10,8 @@
   release                  drop any hold and fade back to the user's lighting
 
 A keyboard with a colour per key (G-Helper's backlight_type 3) gets travelling versions of these, written straight to
-its HID node (perkey.py); the user's lighting is still read and put back here.
+its HID node (perkey.py); the user's lighting is still read and put back here. The 2024 and later Strix and SCAR get every
+colour through their LampArray (lamps.py), whichever backend is in use.
 
 Where asusctl is the backend (backend.py), every colour change is a separate asusctl call, so fades are clock-driven:
 each step computes where the curve should be *now*, which keeps sync however slow the calls are. Where it isn't (Debian,
@@ -22,9 +23,9 @@ import glob, json, math, os, re, signal, subprocess, sys, time
 CACHE = os.environ.get("GPU_ORBIT_KBD_CACHE") or os.path.expanduser("~/.cache/gpu-orbit")
 DRY = bool(os.environ.get("GPU_ORBIT_PERKEY_TAP"))     # tests: per-key packets to a file, nothing to asusctl or UPower
 os.makedirs(CACHE, exist_ok=True)
-PID, SAVED, HOLD, LOG, DEFER, CUR, DECK = (os.path.join(CACHE, n) for n in
+PID, SAVED, HOLD, LOG, DEFER, CUR, DECK, HELD = (os.path.join(CACHE, n) for n in
                                            ("kbd.pid", "kbd-saved.json", "kbd-hold", "kbd.log", "kbd-deferred.json",
-                                            "kbd-current", "kbd-deck.json"))
+                                            "kbd-current", "kbd-deck.json", "kbd-lamps"))
 for stale in ("asusctl-syntax", "asusctl-syntax-v2"):
     try:
         os.remove(os.path.join(CACHE, stale))
@@ -104,9 +105,41 @@ def direct():
     return _keys or None
 
 
+_lamps = None
+
+
+def lamps():
+    """The keyboard's LampArray on the models that need it, else None."""
+    global _lamps
+    if _lamps is None:
+        import lamps as mod
+        import laptop
+        _lamps = False
+        if mod.wanted(laptop.model()) and not DRY:
+            k = mod.Lamps(CACHE)
+            _lamps = k if k.ok else False
+            log("lamps: %d" % len(k.at) if k.ok else "lamps: none found or not writable, using the older packets")
+    return _lamps or None
+
+
+def hold_lamps():
+    """The lamps, taken from the firmware. An animation that cut another short finds them taken already: taking them again
+    would show the firmware's lighting for a moment."""
+    k = lamps()
+    if k and not k.held:
+        try:
+            k.held = os.path.exists(SAVED) and 0 <= time.monotonic() - float(open(HELD).read()) < 10
+        except (OSError, ValueError):
+            pass
+        if not k.held:
+            k.take(gh_config())
+        open(HELD, "w").write(str(time.monotonic()))
+    return k
+
+
 def colours_ok():
-    """Whether colours can be animated at all: asusctl, or the HID node."""
-    return direct() is not None or asusd_up()
+    """Whether colours can be animated at all: the lamps, asusctl, or the HID node."""
+    return lamps() is not None or direct() is not None or asusd_up()
 
 
 def asusd_up():
@@ -184,9 +217,9 @@ def set_colour(c):
         return True
     if DRY and not direct():
         log("dry: colour " + h); _last = h; return True
-    k = direct()
+    k = hold_lamps() or direct()
     if k:
-        good = k.zones(c) if keyboard_kind() == "zones" else k.direct(c)
+        good = k.fill(c) if k is lamps() else k.zones(c) if keyboard_kind() == "zones" else k.direct(c)
         if good:
             _last = h
             try:
@@ -377,18 +410,25 @@ def finish_restore():
         return
     was_off = s.get("bright") == "off"
     mode, c = s.get("mode", "Static"), s.get("colour", "ffffff")
-    per_key = s.get("perKey") and s.get("ghMode") in (perkey_mod().CUSTOM, perkey_mod().GRADIENT)
+    painted = s.get("ghMode") in (perkey_mod().CUSTOM, perkey_mod().GRADIENT)      # G-Helper draws these once
+    per_key = s.get("perKey") and painted
     if was_off:
         # asusd relights the keys whenever an effect is applied, so re-applying the colour now would flash.
         # Switch off (keys are already black) and put the colour back the next time the backlight comes on.
         set_bright("off")
+        if lamps() and not painted:
+            restore_lamps(s)
         json.dump({"mode": mode, "colour": c, "perKey": bool(per_key), "ghMode": s.get("ghMode", 0),
                    "colour2": s.get("colour2", "000000"), "speed": s.get("speed", 0)}, open(DEFER, "w"))
         os.remove(SAVED)
         log("off: colour re-apply deferred to next wake")
         return
     name = re.sub(r"(?<!^)(?=[A-Z])", "-", mode).lower()
-    if per_key:
+    if lamps():
+        restore_lamps(s)
+    elif painted and keyboard_kind() == "zones" and restore_zones(s):
+        pass
+    elif per_key:
         pass                    # G-Helper's own colours per key are on the keys already: an effect would wipe them
     elif direct():
         restore_direct(s)
@@ -473,8 +513,9 @@ def animate(keys):
     t0 = _anim_start()
     t_first = time.monotonic()
     end = keys[-1][0]
+    hid = lamps() or direct()
     while True:
-        t = time.monotonic() - t0 + _lead()
+        t = time.monotonic() - t0 + (0 if hid else _lead())
         if t >= end:
             set_colour(keys[-1][1])
             break
@@ -484,7 +525,7 @@ def animate(keys):
         (ta, ca), (tb, cb) = keys[i], keys[i + 1]
         u = 0 if tb <= ta else (t - ta) / (tb - ta)
         set_colour(mix(ca, cb, ease(max(0.0, min(1.0, u)))))
-        time.sleep(0.016 if direct() else 0.008)     # HID: a frame like Windows; asusctl: as fast as it answers
+        time.sleep(0.016 if hid else 0.008)     # HID: a frame like Windows; asusctl: as fast as it answers
     if _calls:
         log("fade: %d steps, avg %.0f ms per asusctl call, started %.0f ms after the panel"
             % (len(_calls), 1000 * sum(_calls) / len(_calls), 1000 * (t_first - t0)))
@@ -508,6 +549,38 @@ def restore_direct(s):
     k, mode = direct(), s.get("ghMode", 0)
     if k and isinstance(mode, int) and mode < 20:
         k.hardware(mode, rgb(s.get("colour", "ffffff")), rgb(s.get("colour2", "000000")), s.get("speed", 0))
+
+
+def restore_zones(s):
+    """G-Helper's own colours on a four-zone keyboard: its Custom ones or its gradient."""
+    pk, cfg = perkey_mod(), gh_config()
+    k = direct() or pk.Keys()
+    if not k.ok:
+        return False
+    c1 = rgb(s.get("colour", "ffffff"))
+    return k.four_zones(pk.stored_keys(cfg, 8, c1) if s.get("ghMode") == pk.CUSTOM
+                        else pk.gradient_zones(c1, rgb(s.get("colour2", "000000"))))
+
+
+def restore_lamps(s):
+    """G-Helper's lighting back on a LampArray. What it paints itself stays ours to hold, as it does; the rest is the firmware's."""
+    k, mode, c = lamps(), s.get("ghMode"), rgb(s.get("colour", "ffffff"))
+    if mode in (perkey_mod().CUSTOM, perkey_mod().GRADIENT):
+        hold_lamps()
+        k.send(k.rest(gh_config(), c, False))
+        return
+    if isinstance(mode, int) and mode >= 20:
+        return                                  # G-Helper redraws these by itself
+    k.give()
+    try:
+        os.remove(HELD)
+    except OSError:
+        pass
+    if mode is not None:
+        k.aura.hardware(mode, c, rgb(s.get("colour2", "000000")), s.get("speed", 0))
+    elif asusd_up():                            # no G-Helper: asusd's own effect
+        run(["asusctl", "aura", "effect", re.sub(r"(?<!^)(?=[A-Z])", "-", s.get("mode", "Static")).lower()]
+            + (["-c", hexc(c)] if s.get("mode", "Static") in ("Static", "Breathe", "Pulse") else []))
 
 
 # ---------- a colour per key ----------
@@ -550,7 +623,7 @@ def per_key(cmd, arg, interrupted):
     w = pk.wave(cmd, colour)
     if w is None:
         return True
-    keys = pk.Keys()
+    keys = lamps() or pk.Keys()
     if not keys.ok:
         log("per key: keyboard HID node not found or not writable, using the single-colour animations")
         return False
@@ -559,12 +632,17 @@ def per_key(cmd, arg, interrupted):
         s["perKey"] = True
         json.dump(s, open(SAVED, "w"))
     off = s.get("bright") == "off"
-    rest = pk.rest_deck(gh_config(), rgb(s.get("colour", "ffffff")), off)
+    if keys is lamps():
+        rest = keys.rest(gh_config(), rgb(s.get("colour", "ffffff")), off)
+        w.place(keys.at)
+        hold_lamps()
+    else:
+        rest = pk.rest_deck(gh_config(), rgb(s.get("colour", "ffffff")), off)
     deck = list(rest)
     if interrupted:                          # start from what the cut-short wave left on the keys
         try:
             was = json.load(open(DECK))
-            if len(was) == pk.COUNT:
+            if len(was) == len(rest):
                 deck = [tuple(c) for c in was]
         except Exception:
             pass
@@ -583,7 +661,8 @@ def per_key(cmd, arg, interrupted):
                 pass
         else:                                # taken over: the next command starts from here
             json.dump([list(c) for c in deck], open(DECK, "w"))
-        keys.close()
+        if keys is not lamps():
+            keys.close()
     log("per key: %s, %d frames in %.0f ms%s" % (cmd, frames, 1000 * (time.monotonic() - t0),
                                                  ", %d packets failed" % keys.failed if keys.failed else ""))
     finish_restore()
@@ -628,6 +707,11 @@ def main():
         if os.path.exists(DEFER):
             d = json.load(open(DEFER))
             os.remove(DEFER)
+            if lamps():
+                if d.get("ghMode") in (perkey_mod().CUSTOM, perkey_mod().GRADIENT):
+                    restore_lamps(d)
+                log("wake: the lamps' own lighting")
+                return
             if d.get("perKey"):
                 pk = perkey_mod()
                 keys = pk.Keys()

@@ -572,6 +572,11 @@ PlasmaCore.Dialog {
             a.push({ key: "held", type: "approval", error: false, icon: "system_update_alt",
                      text: uh.length + (uh.length === 1 ? " update held back" : " updates held back"),
                      ask: "Show why?", run: () => { dlg.close(); orbit.openUpdateDetails() } })
+        const un = orbit && updAsk && !orbit.updRunning ? orbit.updates.system + orbit.updates.flatpak : 0
+        if (un > 0)
+            a.push({ key: "install", type: "install", error: false, icon: "system_update_alt",
+                     text: un + (un === 1 ? " update" : " updates"),
+                     ask: un === 1 ? "Install 1 update?" : "Install " + un + " updates?", run: () => orbit.runUpdates(false) })
         if (orbit && orbit.widgetNew && !orbit.updRunning)
             a.push({ key: "widget", type: "widget", error: false, icon: "download",
                      text: orbit.widgetRelease ? (orbit.widgetUpdating ? "Updating Orbit to " + orbit.widgetNew : "Update Orbit to " + orbit.widgetNew)
@@ -595,7 +600,7 @@ PlasmaCore.Dialog {
     function typeLabel(t, n) {
         const one = { ghelper: "G-Helper error", gpumode: "GPU mode error", settings: "settings error",
                       stat: "statistic error", reboot: "pending reboot", apps: "app update",
-                      approval: "update to approve", update: "update error", shared: "sharing advice", widget: "widget update" }[t] || "item"
+                      approval: "update to approve", update: "update error", shared: "sharing advice", widget: "widget update", install: "app update" }[t] || "item"
         if (t === "approval") return n === 1 ? one : "updates to approve"
         return n === 1 ? one : one + "s"
     }
@@ -613,6 +618,8 @@ PlasmaCore.Dialog {
     }
     property int actionIdx: 0
     property bool barAsking: false
+    property bool updAsk: false           // the Updates tile was clicked: the bar asks before anything is installed
+    onBarAskingChanged: if (!barAsking) Qt.callLater(() => { if (!barAsking) updAsk = false })      // answered: after the answer has run
     property bool barHover: false
     property string worstKey: ""
     onActionItemsChanged: {
@@ -756,7 +763,7 @@ PlasmaCore.Dialog {
     //   running:  cyan fill across the whole job, chevrons ahead of it; "Downloading 12/75" or
     //             "Installing 40/152", then "Flatpak 3/40"; the percent last
     //   failed:   "Update failed" / "Show log"
-    // Click: start (idle), show the log (failed), check again (up to date).
+    // Click: ask, then start (idle), show the log (failed), check again (up to date).
     function refreshUpdates() {
         if (!updBar || !orbit) return
         const u = orbit.updates, p = orbit.updProg, small = updBar.compact
@@ -875,7 +882,7 @@ PlasmaCore.Dialog {
         if (u.system > 0 && u.opens) {         // not dnf: the system's own updater installs (without one, just the list)
             close(); if (u.opens === "window") orbit.openUpdater(); else orbit.openUpdateDetails(); return
         }
-        if (u.system + u.flatpak > 0) { orbit.runUpdates(false); return }
+        if (u.system + u.flatpak > 0) { updAsk = true; askItem("install"); return }      // the actions bar asks: install them?
         if (u.apps > 0) { close(); orbit.openBauh(); return }
         if (orbit.widgetNew) { askItem("widget"); return }      // the actions bar asks: install it now?
         orbit.updClickCheck = true
@@ -2167,7 +2174,7 @@ PlasmaCore.Dialog {
                         readonly property int rowOrder: updSlot.order
                         anchors.fill: parent
                         menu: dlg
-                        hoverable: [true, true, false]
+                        hoverable: title === "Checking" ? [false, false, false] : [true, true, false]     // a check has no more to say
                         onHoverChanged: dlg.refreshUpdates()
                         onReleased: dlg.updClicked()
                     }

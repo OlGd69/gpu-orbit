@@ -425,7 +425,7 @@ Window {
                 id: act; anchors.fill: parent; visible: false
                 Moving { x: pad; y: 40; width: inner; height: 56
                     FitText { width: inner; size: 44; weightValue: Font.Medium; color: "white"
-                        text: tr(win.phase === "done" ? "done" : win.phase === "failed" ? "notdone" : "install") } }
+                        text: tr(win.phase === "done" ? (setup.relogin ? "l.gnome.again" : "done") : win.phase === "failed" ? "notdone" : "install") } }
                 Moving { x: win.cardW - pad - 176; y: bigText === "" ? 136 : 128; width: 176; height: 120
                     FitText { width: 176; size: 20; weightValue: Font.DemiBold; color: cText; text: bigText }
                     FitText { y: bigText === "" ? 0 : 28; width: 176; height: 88; size: 13; color: cSub; wrapMode: Text.WordWrap

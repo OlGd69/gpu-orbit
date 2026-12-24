@@ -162,6 +162,12 @@ def keyboard(m):
     return {2: "zones", 3: "keys", 4: "rgb"}.get(g.get("backlight_type"), "zones" if is_(m, "Strix", "Scar", "G703G") else "rgb")
 
 
+def lights_untried(kb, m):
+    """Key animations nobody has tried on a real keyboard yet: zones, single keys and LampArrays. Off until asked for."""
+    import lamps
+    return kb in ("zones", "keys") or lamps.wanted(m)
+
+
 def limits(m):
     """Where the charge-limit slider stops. G-Helper turns limits over 80 into 80 or 100 on these."""
     tuf = is_(m, "TUF", "TX Gaming", "TX Air")
@@ -271,6 +277,7 @@ def record(battery=None, menu=None):
         "model": m,
         "keyboard": kb,
         "lights": kb in ("rgb", "zones", "keys"),
+        "lightsUntried": lights_untried(kb, m),
         "limits": lim,
         "noLimit": not lim,
         "battery": bool(s["battery"]) if s else bool(battery_dir()),

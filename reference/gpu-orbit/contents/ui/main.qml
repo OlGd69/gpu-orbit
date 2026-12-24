@@ -48,7 +48,7 @@ PlasmoidItem {
     readonly property string lookNow: {
         const c = Plasmoid.configuration
         return lookText({ menuLayout: c.menuLayout, font: c.font, fontWeight: c.fontWeight, addedFonts: c.addedFonts,
-                          keyboardSync: c.keyboardSync, dgpuKeyboard: c.dgpuKeyboard })
+                          keyboardSync: kbSync, dgpuKeyboard: c.dgpuKeyboard })
     }
     property string lookSent: ""         // what the helper knows of this one ("" until its first record)
     property double lookAt: 0
@@ -76,7 +76,7 @@ PlasmoidItem {
             c.addedFonts = theirs.addedFonts
             c.font = theirs.font; c.fontWeight = theirs.fontWeight
             c.dgpuKeyboard = theirs.dgpuKeyboard
-            if (c.keyboardSync !== theirs.keyboardSync) setKeyboardSync(theirs.keyboardSync)
+            if (kbSync !== theirs.keyboardSync) setKeyboardSync(theirs.keyboardSync)
             c.menuLayout = theirs.menuLayout
         }
         lookSent = lookNow
@@ -168,7 +168,7 @@ PlasmoidItem {
     readonly property string ledBurnt: "ff7a00"
     function codePath(f) { return Qt.resolvedUrl("../code/" + f).toString().replace("file://", "") }
     function kbd(args) {
-        if (!Plasmoid.configuration.keyboardSync || !leads) return
+        if (!kbSync || !leads || !device || device.lights === undefined) return
         if (device && device.lights === false) return      // one fixed colour or set by firmware: nothing to animate
         // GPU_ORBIT_T0: when the panel animation started, so the keyboard runs on the same clock
         launcher.connectSource("GPU_ORBIT_T0=" + Date.now() + " setsid -f python3 '" + codePath("kbd.py") + "' " + args + " >/dev/null 2>&1")
@@ -374,7 +374,7 @@ PlasmoidItem {
         if (was === "auth" && (j.phase === "system" || j.phase === "flatpak")) play({ kind: "updating" })
         if (j.phase === "done" || j.phase === "failed" || j.phase === "cancelled" || j.phase === "approval") {
             updRunning = false
-            if (j.phase === "done") { updReboot = !!j.reboot; play({ kind: "updated" }) }
+            if (j.phase === "done") { updReboot = !!j.reboot; play(j.nothing ? { kind: "charger", text: "No updates yet" } : { kind: "updated" }) }
             else if (j.phase === "cancelled") play({ kind: "cancel" })
             else if (j.phase === "approval") play({ kind: "charger", text: "Update needs approval" })
             else play({ kind: "failed", text: (j.error === "flatpak" ? "Flatpak" : "System") + " updates failed", kbd: "once ff1a1a" })
@@ -673,13 +673,16 @@ PlasmoidItem {
 
     // ---------- pop-up menu (OrbitMenu.qml) ----------
     property var ghItems: []                       // G-Helper tray entries, from ghmenu.py list
+    // on by itself only where the animations have been tried on such a keyboard (laptop.py lights_untried); else once it's switched on
     readonly property bool kbSync: Plasmoid.configuration.keyboardSync
+                                   && (Plasmoid.configuration.keyboardAsked || !device || !device.lightsUntried)
     readonly property bool dgpuKbd: Plasmoid.configuration.dgpuKeyboard
     readonly property int panelLocation: Plasmoid.location
     // the menu's layout (edit mode): JSON {shown: [keys], spare: [keys]}
     readonly property string menuLayout: Plasmoid.configuration.menuLayout
     function setMenuLayout(v) { if (v !== Plasmoid.configuration.menuLayout) Plasmoid.configuration.menuLayout = v }
     function setKeyboardSync(on) {
+        Plasmoid.configuration.keyboardAsked = true
         Plasmoid.configuration.keyboardSync = on
         if (!on) launcher.connectSource("setsid -f python3 '" + codePath("kbd.py") + "' release >/dev/null 2>&1")
     }
@@ -699,15 +702,15 @@ PlasmoidItem {
         text: root.tr("Sync keyboard lighting")
         icon.name: "input-keyboard"
         checkable: true
-        checked: Plasmoid.configuration.keyboardSync
-        onTriggered: root.setKeyboardSync(!Plasmoid.configuration.keyboardSync)
+        checked: root.kbSync
+        onTriggered: root.setKeyboardSync(!root.kbSync)
     }
     PlasmaCore.Action {
         id: actDgpuKbd
         text: root.tr("Flash keyboard when dGPU wakes/sleeps")
         icon.name: "preferences-desktop-keyboard"
         checkable: true
-        enabled: Plasmoid.configuration.keyboardSync      // greyed out when keyboard sync is off
+        enabled: root.kbSync      // greyed out when keyboard sync is off
         checked: Plasmoid.configuration.dgpuKeyboard
         onTriggered: Plasmoid.configuration.dgpuKeyboard = !Plasmoid.configuration.dgpuKeyboard
     }

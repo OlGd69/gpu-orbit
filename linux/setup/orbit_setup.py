@@ -513,6 +513,8 @@ class Setup(QObject):
         if self._demo:
             for k in ("ghelper", "asusctl", "orbit"):
                 self.told.emit(k, "run"); time.sleep(1.4); self.told.emit(k, "ok")
+            self._relogin = os.environ.get("ORBIT_SETUP_DEMO_RELOGIN") == "1"      # the demo as after a first install on GNOME
+            self.addYourselfChanged.emit()
             return self.ended.emit("", "")
         too = bool(c.get("linuxToo")) and self._dual["windows"]
         try:

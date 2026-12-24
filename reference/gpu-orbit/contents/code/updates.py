@@ -369,6 +369,7 @@ class Job:
         self.nsys, self.nfp = max(nsys, 0), max(nfp, 0)
         self.p = {"phase": "auth" if self.nsys > 0 else "flatpak", "frac": 0.0, "done": 0, "total": 0, "step": "",
                   "system": self.nsys, "flatpak": self.nfp, "reboot": False, "error": "", "t": time.time()}
+        self.nothing = False         # dnf ran and had nothing to install
         self.sys_frac = 0.0
         self.fp_frac = 0.0
         self.last = 0.0
@@ -522,6 +523,8 @@ class Job:
             return "failed"
         if self.t_inst is not None:
             self.inst_secs = time.monotonic() - self.t_inst
+        # a mirror behind the one the check asked has nothing new yet
+        self.nothing = "Nothing to do" in "\n".join(state["out"]) and self.t_inst is None
         self.sys_frac = 1.0
         self.write(True)
         return "ok"
@@ -560,8 +563,15 @@ class Job:
 
 
 def needs_reboot():
-    rc, _ = run(["dnf5", "needs-restarting", "-r", "-C"], 120)
-    return rc == 1
+    """Only what dnf can't put live (kernel, glibc, systemd...), by its own words: it ends with 1 for a reboot and for an error
+    alike, such as no cached lists for this user."""
+    for cached in (["-C"], []):
+        _, out = run(["dnf5", "needs-restarting", "-r"] + cached, 60)
+        if "Reboot is required" in out:
+            return True
+        if "Reboot should not be necessary" in out:
+            return False
+    return False
 
 
 def run_updates(erase=False):
@@ -580,7 +590,8 @@ def run_updates(erase=False):
             res, where = job.flatpak(log), "flatpak"
         if res == "ok":
             job.learn()
-            job.p["reboot"] = job.nsys > 0 and needs_reboot()
+            job.p["nothing"] = job.nothing and job.nfp == 0
+            job.p["reboot"] = job.nsys > 0 and not job.nothing and needs_reboot()
             job.p["phase"] = "done"
             job.sys_frac = job.fp_frac = 1.0
         else:

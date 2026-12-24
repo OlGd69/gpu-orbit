@@ -233,7 +233,10 @@ Rectangle {
     property real tOp: 1
     property real tY: 0
     property int tPhase: 0
-    onTitleChanged: titleStep()
+    onTitleChanged: {
+        minW = [0, 0, 0]          // other details now: the width held for the text under the pointer was the old one's
+        titleStep()
+    }
     function titleStep() {
         if (!menu || !menu.settled) { stopTween("tOp"); stopTween("tY"); tPhase = 0; tCur = title; tOp = 1; tY = 0; return }
         if (tPhase === 1) return                       // going out: the swap picks it up

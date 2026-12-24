@@ -47,7 +47,7 @@ New versions show up in the menu and install when you click them.
 |---|---|
 | Zephyrus G14 2025 (GA403WR) | tested |
 | Others with a single-colour RGB keyboard, like the 2024 and later G14 and G16 | should work, not tested |
-| Zone or per-key RGB keyboards (Strix, SCAR) | not tested, keyboard flashing is off by default |
+| Strix and SCAR (zone or per-key RGB keyboards) | not tested, Keyboard sync is off until you turn it on |
 | AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | not tested |
 
 Features your laptop doesn't have are hidden. Settings > Features shows what was found.

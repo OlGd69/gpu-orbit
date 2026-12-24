@@ -72,7 +72,12 @@ class Wave:
 
     def __init__(self, stops, delay):
         self.stops, self.delay = stops, delay
-        self.end = stops[-1][0] + max(delay(*p) for p in AT if p)
+        self.place(AT)
+
+    def place(self, at):
+        """Where the LEDs are: this table, or what a LampArray says of itself (lamps.py)."""
+        self.at = at
+        self.end = self.stops[-1][0] + max(self.delay(*p) for p in at if p)
 
 
 def wave(cmd, colour=None, mode=None):
@@ -127,8 +132,7 @@ def wave(cmd, colour=None, mode=None):
 def frame(w, t, start, rest, to):
     """The whole deck at one moment, into `to`."""
     s = w.stops
-    for k in range(COUNT):
-        p = AT[k]
+    for k, p in enumerate(w.at):
         if p is None:
             continue
         own = t - w.delay(*p)
@@ -147,25 +151,43 @@ def frame(w, t, start, rest, to):
         to[k] = mix(of(s[i]), of(s[i + 1]), ease(max(0.0, min(1.0, u))))
 
 
+def colour_of(v, fallback):
+    """A colour as G-Helper stores it: an ARGB number, or the same in hex."""
+    try:
+        v = int(v, 16) if isinstance(v, str) else int(v)
+        return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def stored_keys(cfg, n, fallback):
+    """The first n colours of G-Helper's Custom mode."""
+    own = str(cfg.get("aura_keys", "")).split(",")
+    return [colour_of(own[k], fallback) if k < len(own) and own[k] else fallback for k in range(n)]
+
+
+def gradient_zones(c1, c2):
+    """G-Helper's gradient on its eight zones: four for the keys, four for the light bar."""
+    return [tuple(c2[i] + (c1[i] - c2[i]) * z / 3.0 for i in range(3)) for z in (0, 1, 2, 3, 2, 3, 1, 0)]
+
+
+def blend(four, t):
+    f = max(0.0, min(1.0, t)) * 3
+    a = int(f)
+    p, q = four[a], four[min(3, a + 1)]
+    return tuple(p[i] + (q[i] - p[i]) * (f - a) for i in range(3))
+
+
 def rest_deck(cfg, colour, bright_off):
     """What G-Helper puts on the keys: its Custom colours, its Gradient, or one colour; black while the backlight is off."""
     if bright_off:
         return [(0.0, 0.0, 0.0)] * COUNT
     mode = cfg.get("aura_mode")
-
-    def rgb(v, fallback):
-        try:
-            v = int(v, 16) if isinstance(v, str) else int(v)
-            return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
-        except (TypeError, ValueError):
-            return fallback
-
-    c1 = rgb(cfg.get("aura_color"), colour)
+    c1 = colour_of(cfg.get("aura_color"), colour)
     if mode == CUSTOM:
-        own = str(cfg.get("aura_keys", "")).split(",")
-        return [rgb(own[k], c1) if k < len(own) and own[k] else c1 for k in range(COUNT)]
+        return stored_keys(cfg, COUNT, c1)
     if mode == GRADIENT:
-        c2 = rgb(cfg.get("aura_color2"), c1)
+        c2 = colour_of(cfg.get("aura_color2"), c1)
         out = []
         for k in range(COUNT):
             f = min(3, int(AT[k][0] * 4)) / 3.0 if AT[k] else 1.0
@@ -175,8 +197,8 @@ def rest_deck(cfg, colour, bright_off):
 
 
 # ---------- the keyboard ----------
-def _feature_len(desc, rid, kind=0xB0):
-    """Bytes in feature (0xB0) or output (0x90) report `rid`, with its id, from the report descriptor; 64 if it has none."""
+def feature_len(desc, rid, kind=0xB0):
+    """Bytes in feature (0xB0) or output (0x90) report `rid`, with its id, from the report descriptor; 0 if it has none."""
     i, cur, size, count, total = 0, 0, 0, 0, 0
     while i < len(desc):
         b = desc[i]
@@ -192,12 +214,12 @@ def _feature_len(desc, rid, kind=0xB0):
         elif tag == kind and cur == rid:
             total += size * count
         i += 1 + n
-    return 1 + total // 8 if total else 64
+    return 1 + total // 8 if total else 0
 
 
-def find():
-    """(path, feature length, output length) of the keyboard's Aura node (feature report 5D), or None."""
-    best = None
+def nodes():
+    """(path, product id, report descriptor) of every HID node of an ASUS keyboard, G-Helper's first choice first."""
+    out = []
     for node in glob.glob("/sys/class/hidraw/hidraw*"):
         try:
             ev = open(node + "/device/uevent").read()
@@ -209,15 +231,20 @@ def find():
         if len(parts) != 3 or parts[1].upper() != VID:
             continue
         pid = parts[2][-4:].lower()
-        if pid not in PIDS or bytes((0x85, 0x5D)) not in desc:
-            continue
-        rank = PIDS.index(pid)
-        if best is None or rank < best[0]:
-            best = (rank, "/dev/" + os.path.basename(node), _feature_len(desc, 0x5D), _feature_len(desc, 0x5D, 0x90))
-    return best[1:] if best else None
+        if pid in PIDS:
+            out.append(("/dev/" + os.path.basename(node), pid, desc))
+    return sorted(out, key=lambda n: PIDS.index(n[1]))
 
 
-def _hidiocsfeature(n):
+def find():
+    """(path, feature length, output length) of the keyboard's Aura node (feature report 5D), or None."""
+    for path, _, desc in nodes():
+        if bytes((0x85, 0x5D)) in desc:
+            return path, feature_len(desc, 0x5D) or 64, feature_len(desc, 0x5D, 0x90)
+    return None
+
+
+def set_feature(n):
     return (3 << 30) | (n << 16) | (ord("H") << 8) | 0x06
 
 
@@ -238,7 +265,7 @@ class Keys:
             except OSError:
                 self.fd = None
 
-    def _feature(self, payload):
+    def feature(self, payload):
         buf = bytearray(self.len)
         buf[:len(payload)] = bytes(payload)
         if self.tap:
@@ -246,16 +273,16 @@ class Keys:
                 f.write(bytes(buf[:64]).hex() + "\n")
             return True
         try:
-            fcntl.ioctl(self.fd, _hidiocsfeature(len(buf)), buf)
+            fcntl.ioctl(self.fd, set_feature(len(buf)), buf)
             return True
         except OSError:
             self.failed += 1
             return False
 
-    def _output(self, payload):
+    def output(self, payload):
         """B3/B5/B4 are output reports in G-Helper; a feature report where the node has no output report."""
         if self.tap or not self.out:
-            return self._feature(payload)
+            return self.feature(payload)
         buf = bytearray(max(self.out, len(payload)))
         buf[:len(payload)] = bytes(payload)
         try:
@@ -265,34 +292,41 @@ class Keys:
             return False
 
     @staticmethod
-    def _b(c):
+    def bytes3(c):
         return bytes(max(0, min(255, round(v))) for v in c)
 
     def direct(self, c):
         """One colour on the whole keyboard (5D BC 01 01, RGB at 9): what G-Helper's software effects use, nothing stored."""
-        return self._feature(b"\x5D\xBC\x01\x01\x00\x00\x00\x00\x00" + self._b(c))
+        return self.feature(b"\x5D\xBC\x01\x01\x00\x00\x00\x00\x00" + self.bytes3(c))
 
     def zones(self, c):
         """Strix and Scar: the same colour on every key and zone, light bar and logo included."""
         buf = bytearray(64)
-        rgb = self._b(c)
+        rgb = self.bytes3(c)
         for i in range(9, 55, 3):
             buf[i:i + 3] = rgb
         buf[0:6] = b"\x5D\xBC\x00\x01\x01\x01"
         ok = True
         for key in range(0, KEYS, 16):
             buf[6], buf[7] = key, min(16, KEYS - key)
-            ok &= self._feature(buf)
+            ok &= self.feature(buf)
         buf[4:8] = b"\x04\x00\x00\x00"
-        return self._feature(buf) and ok
+        return self.feature(buf) and ok
+
+    def four_zones(self, c):
+        """Four zones, each its own colour: 0-3 the keys, 4-7 the light bar (G-Helper's Packet4Zone)."""
+        buf = bytearray(b"\x5D\xBC\x00\x01\x04\x00\x00\x00\x00")
+        for z in (0, 1, 2, 3, 0, 0, 7, 7, 6, 5, 4, 4):
+            buf += self.bytes3(c[z])
+        return self.feature(buf)
 
     def hardware(self, mode, c1, c2, speed):
         """G-Helper's ApplyAura for a hardware mode (0-19): B3 (mode, colours, speed), then B5, B4."""
         sp = {1: 0xEB, 2: 0xF5}.get(speed, 0xE1)
-        a, b = self._b(c1), self._b(c2)
+        a, b = self.bytes3(c1), self.bytes3(c2)
         rnd = 0xFF if a == b"\x00\x00\x00" else 0x01 if mode == 1 else 0x00
         msg = bytes((0x5D, 0xB3, 0, mode)) + a + bytes((sp, 0, rnd)) + b + bytes(4)
-        return self._output(msg) & self._output(b"\x5D\xB5\x00\x00\x00") & self._output(b"\x5D\xB4")
+        return self.output(msg) & self.output(b"\x5D\xB5\x00\x00\x00") & self.output(b"\x5D\xB4")
 
     @property
     def ok(self):
@@ -313,7 +347,7 @@ class Keys:
                 buf[9 + 3 * i:12 + 3 * i] = bytes(max(0, min(255, round(v))) for v in (r, g, b))
             if self.sent[p] == buf:
                 continue
-            good = self._feature(buf)
+            good = self.feature(buf)
             self.sent[p] = bytes(buf) if good else None
 
     def close(self):

@@ -56,6 +56,11 @@ def installed(dirs=("/usr/share/wayland-sessions", "/usr/share/xsessions", "/usr
     return out
 
 
+def untried():
+    m = laptop.model()
+    return laptop.lights_untried(laptop.keyboard(m), m)
+
+
 def plasma_look():
     """The widget's settings as Plasma saved them, or None when it is on no panel."""
     c = configparser.RawConfigParser(strict=False, interpolation=None, delimiters=("=",), comment_prefixes=("#",))
@@ -73,7 +78,8 @@ def plasma_look():
         # only what was changed is in the file: the rest has the defaults of main.xml
         v = {"menuLayout": raw.get("menuLayout", "").replace("\\\\", "\\"), "font": raw.get("font", "Google Sans Flex"),
              "addedFonts": [x for x in raw.get("addedFonts", "").split(",") if x],
-             "keyboardSync": raw.get("keyboardSync", "true") == "true", "dgpuKeyboard": raw.get("dgpuKeyboard", "true") == "true"}
+             "keyboardSync": raw.get("keyboardSync", "true") == "true" and (raw.get("keyboardAsked") == "true" or not untried()),
+             "dgpuKeyboard": raw.get("dgpuKeyboard", "true") == "true"}
         try:
             v["fontWeight"] = int(raw.get("fontWeight", 500))
         except ValueError:
