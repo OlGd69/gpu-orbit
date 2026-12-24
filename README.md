@@ -1,19 +1,17 @@
 # GPU Orbit
 
 A taskbar widget for ASUS laptops on Windows 11 and Linux. It shows the GPU mode, power profile and battery, and you can change them from its menu.
-It needs [G-Helper](https://github.com/seerge/g-helper) and uses it to switch modes. There's a [Linux version](#linux) as well.
-
 <p align="center"><img src="docs/widget.png" width="620" alt="The widget in Eco, Hybrid and Ultimate, with the ring at Silent, Balanced and Turbo"></p>
 
 [Download](../../releases) (Windows and Linux)
 
-This is a beta. I've only tested it on my own laptop, a 2025 Zephyrus G14 (GA403WR), so read [Which laptops](#which-laptops) first if yours is different.
+This is a beta. I've only tested it on my own laptop, a 2025 Zephyrus G14 (GA403WR), and other configs have been simulated, so read [Which laptops](#which-laptops) first if yours is different.
 
 ## Using it
 
 <p align="center"><img src="docs/menu.png" width="560" alt="The menu with its settings open"></p>
 
-The dot in the middle and the text show the GPU mode: Eco, Hybrid (called Standard in G-Helper) or Ultimate. The ring around it shows the power profile.
+The dot in the middle and the text show the GPU mode: Eco, Hybrid or Ultimate. The ring around it shows the power profile.
 The line under the text is power draw. It's green when charging, orange on battery and white when plugged in but not charging. If a change needs a
 restart, a restart symbol shows up next to the text.
 
@@ -24,16 +22,16 @@ Left click opens the menu and right click opens G-Helper. In the menu you can:
 - see battery health, charging speed and time left, and set a charge limit by clicking it
 - have the keyboard flash in the new mode's colour when you switch
 - toggle Fn Lock
-- install app updates from winget and Windows Update
+- install app or system updates from a variety of sources.
 
 The pencil lets you move or hide tiles. The gear has the settings, including font, language and where the widget sits on the taskbar.
 
 It's translated into German, French, Spanish, Portuguese, Chinese (Simplified and Traditional), Japanese and Turkish. The translations are by machine
-and haven't been checked, so please help me out if theres an issue.
+and haven't been checked, so please help me out if there's an issue.
 
 ## Installing
 
-1. Download `OrbitSetup.exe` from [Releases](../../releases) and run it.
+1. Download  Orbit Setup rom [Releases](../../releases) and run it.
 2. The file is unsigned for now. Expect Windows warnings.
 3. Go through the setup. It asks for admin rights once, and the taskbar will flash while the widget is added.
 
@@ -47,8 +45,8 @@ New versions show up in the menu and install when you click them.
 |---|---|
 | Zephyrus G14 2025 (GA403WR) | tested |
 | Others with a single-colour RGB keyboard, like the 2024 and later G14 and G16 | should work, not tested |
-| Strix and SCAR (zone or per-key RGB keyboards) | simulated |
-| AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | simulated | 
+| Strix and SCAR (zone or per-key RGB keyboards) | simulated, not tested |
+| AMD graphics, no Ultimate mode or no separate GPU (some TUF, Flow and Zenbook) | simulated, not tested | 
 
 Features your laptop doesn't have are hidden. 
 
@@ -84,9 +82,8 @@ Click Remove Orbit at the bottom of the settings, or uninstall GPU Orbit from Wi
 
 ## Linux
 
-There's a widget for KDE Plasma 6, an extension for GNOME and a tray icon for other desktops. You need
-[G-Helper for Linux](https://github.com/utajum/g-helper-linux). Where your system packages asusctl (Fedora, openSUSE, Arch), the setup
-installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubuntu don't, so there Orbit sets them itself, the way G-Helper does.
+There's a widget for KDE Plasma 6, an extension for GNOME and a tray icon for other desktops. Where your system packages asusctl (Fedora, openSUSE, Arch), the setup
+installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubuntu don't, so there Orbit sets them directly.
 
 | System | File | Tested |
 |---|---|---|
