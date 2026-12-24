@@ -31,7 +31,7 @@ and haven't been checked, so please help me out if there's an issue.
 
 ## Installing
 
-1. Download  Orbit Setup rom [Releases](../../releases) and run it.
+1. Download Orbit Setup from [Releases](../../releases) and run it.
 2. The file is unsigned for now. Expect Windows warnings.
 3. Go through the setup. It asks for admin rights once, and the taskbar will flash while the widget is added.
 
@@ -51,6 +51,7 @@ New versions show up in the menu and install when you click them.
 Features your laptop doesn't have are hidden. 
 
 If you try it on something else, and you have the time, [open an issue](../../issues) and say how it went, even if everything worked. Diagnostics are available in the menu.
+
 ## What it changes
 
 GPU mode and power profile are switched by G-Helper. To set the charge limit or Fn Lock, Orbit edits that setting in G-Helper's config file and
@@ -64,6 +65,28 @@ The widget runs inside Windows Explorer. Keyboard lighting goes back to your own
 
 Nothing is collected or sent anywhere. Orbit checks GitHub for a new version once a day, and if you turn on app updates it checks winget and Windows Update
 every hour. You can turn both off in Settings > Services.
+
+## Risks and how to undo them
+
+Orbit comes with no warranty. Most of what it does is easy to undo:
+
+| What | If it goes wrong |
+|---|---|
+| Power profile, Fn Lock, keyboard lighting | Set it again in G-Helper |
+| Charge limit | Set it back to 100% before you remove Orbit, or in G-Helper |
+| Eco | Pick Hybrid, or Standard in G-Helper, and restart if it asks |
+| Ultimate (MUX) | Pick Hybrid, or Standard in G-Helper, and restart |
+| The widget in the Windows taskbar | See [Problems](#problems) |
+
+Ultimate is the one to be careful with. It's a firmware setting, so it stays after a restart and applies to every system on the laptop. Save your work first.
+
+If Linux doesn't reach the desktop in Ultimate, press Ctrl+Alt+F3, log in, run this and restart:
+
+```
+echo 1 | sudo tee /sys/class/firmware-attributes/asus-armoury/attributes/gpu_mux_mode/current_value
+```
+
+If you dual boot, you can also switch back from the other system.
 
 ## Problems
 
@@ -79,6 +102,8 @@ For anything else, [open an issue](../../issues) and paste in the text from Copy
 ## Uninstalling
 
 Click Remove Orbit at the bottom of the settings, or uninstall GPU Orbit from Windows' installed apps. G-Helper, Windhawk and .NET are left installed.
+
+On Linux, use Remove Orbit in the settings too, or run `orbit-setup --remove`.
 
 ## Linux
 
