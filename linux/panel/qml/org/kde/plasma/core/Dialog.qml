@@ -27,7 +27,9 @@ Window {
     function hostPlace() {       // not "place": the widget's own dialogs have a place() of their own
         if (!visualParent || !visualParent.Window.window) return
         const p = visualParent.mapToGlobal(0, 0)
-        const s = (visualParent.Window.window.screen || Screen)
+        // the button's own screen; the window goes there first, since positions are counted by its screen (scales differ)
+        const at = visualParent.Screen, s = Qt.application.screens.find(k => k.virtualX === at.virtualX && k.virtualY === at.virtualY) || at
+        if (s !== at && (w.screen.virtualX !== s.virtualX || w.screen.virtualY !== s.virtualY)) w.screen = s
         const sx = s.virtualX, sy = s.virtualY, sw = s.width, sh = s.height
         let x, y
         if (location === 5 || location === 6) {          // left or right edge: beside it, bottoms level

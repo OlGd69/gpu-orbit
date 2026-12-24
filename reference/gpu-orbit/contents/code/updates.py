@@ -21,6 +21,7 @@
                       --allowerasing once approved): polkit asks
                       first (Gaze face check, then the password), and the dnf wrapper takes snapper
                       pre/post snapshots.
+  updates.py open     where dnf isn't the package manager: the system's own update window (Orbit installs only through dnf)
   updates.py status   the progress file, or {"phase": "idle"}; plus "stuck": {"pid", "kver"} when a kernel
                       update has made no progress for 3 min while akmods' nested `dnf install` of the new
                       NVIDIA module waits for our dnf's rpm lock (a deadlock: it never clears by itself)
@@ -39,6 +40,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -218,6 +220,43 @@ def dry_run(extra, refresh, st=None, lo=0.0, hi=0.0):
         seen["stop"] = True
 
 
+def manager():
+    """What installs the system's packages here: dnf | apt | pacman | zypper, or "" (not one we can ask)."""
+    for name, exe in (("dnf", "dnf5"), ("apt", "apt-get"), ("pacman", "pacman"), ("zypper", "zypper")):
+        if shutil.which(exe):
+            return name
+    return ""
+
+
+def sources():
+    """Where updates come from, by name (the settings card)."""
+    return [x for x in (manager(), "Flatpak" if shutil.which("flatpak") else "") if x]
+
+
+def updater():
+    """The system's own update window: the command, or None."""
+    for c in (["update-manager"], ["gnome-software", "--mode=updates"], ["plasma-discover", "--mode", "update"]):
+        if shutil.which(c[0]):
+            return c
+    return None
+
+
+def other_updates(m):
+    """(count, security, text) where it isn't dnf. Only asks: apt and zypper from the lists the system refreshes itself, pacman's
+    checkupdates (where it's installed) from a copy of its own. (-1, ...) when it can't."""
+    check_progress(0.3, "packages")
+    if m == "apt":
+        rc, out = run(["apt-get", "-s", "-o", "Debug::NoLocking=true", "--with-new-pkgs", "upgrade"], 120)
+        new = [l for l in out.splitlines() if l.startswith("Inst ")]
+        return (-1, 0, out) if rc else (len(new), sum("-security" in l or "Debian-Security" in l for l in new), out)
+    if m == "pacman":                                     # 2: nothing to update
+        fresh = shutil.which("checkupdates")
+        rc, out = run(["checkupdates"] if fresh else ["pacman", "-Qu"], 300)
+        return (-1, 0, out) if rc not in ((0, 2) if fresh else (0, 1)) else (len([l for l in out.splitlines() if " -> " in l]), 0, out)
+    rc, out = run(["zypper", "--non-interactive", "--no-refresh", "list-updates"], 300)
+    return (-1, 0, out) if rc else (len([l for l in out.splitlines() if l.startswith("v ")]), 0, out)
+
+
 def system_updates(st, force):
     """(count, security, held, erase, text) from dnf dry runs as the user, or (-1, ...) when dnf can't."""
     refresh = force or time.time() - st.get("refreshed", 0) > REFRESH_EVERY
@@ -293,15 +332,19 @@ DETAILS = os.path.join(CACHE, "updates-check.txt")
 
 def check(force=False):
     st = load(STATE, {})
-    sysn, sec, held, erase, text = system_updates(st, force)
+    m = manager()
+    if m == "dnf":
+        sysn, sec, held, erase, text = system_updates(st, force)
+    else:
+        (sysn, sec, text), held, erase = other_updates(m) if m else (-1, 0, ""), [], []
     try:
         os.makedirs(CACHE, exist_ok=True)
         with open(DETAILS, "w") as f:
-            f.write(time.strftime("%F %T") + " dnf5 upgrade --assumeno (dry run, nothing changed)\n\n" + text)
+            f.write(time.strftime("%F %T") + f" {m} (only asked, nothing changed)\n\n" + text)
     except OSError:
         pass
     check_progress(0.95, "flatpak")
-    fp = flatpak_updates()
+    fp = flatpak_updates() if shutil.which("flatpak") else 0
     check_progress(0.99, "apps")
     apps = bauh_apps()
     err = []
@@ -310,7 +353,7 @@ def check(force=False):
     if fp < 0:
         err.append("flatpak")
     out = {"system": max(sysn, 0), "security": sec, "flatpak": max(fp, 0), "apps": apps,
-           "held": held, "erase": erase, "checked": int(time.time()), "error": err}
+           "opens": "" if m in ("dnf", "") else "window" if updater() else "list", "held": held, "erase": erase, "checked": int(time.time()), "error": err}
     st.update(out)
     save(STATE, st)
     try:
@@ -523,7 +566,7 @@ def needs_reboot():
 
 def run_updates(erase=False):
     st = load(STATE, {})
-    job = Job(st.get("system", 0), st.get("flatpak", 0))
+    job = Job(st.get("system", 0) if manager() == "dnf" else 0, st.get("flatpak", 0))
     job.write(True)
     os.makedirs(CACHE, exist_ok=True)
     with open(LOG, "w", buffering=1) as log:          # line by line: readable while it runs
@@ -704,6 +747,10 @@ if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "check"
     if what == "run":
         run_updates(len(sys.argv) > 2 and sys.argv[2] == "erase")
+    elif what == "open":
+        c = updater()
+        if c:
+            subprocess.Popen(c, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif what == "status":
         status()
     elif what == "widget":

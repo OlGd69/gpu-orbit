@@ -63,13 +63,28 @@ def battery_dir():
     return None
 
 
+def amd_watts(state):
+    """The same from the driver of AMD's built-in graphics, for everyone to read. A dGPU of AMD's has no "vddnb" rail: it isn't
+    asked. -1 without one."""
+    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        if rd(h + "/name") == "amdgpu" and "vddnb" in (rd(h + "/in0_label", ""), rd(h + "/in1_label", "")):
+            uw = num(h + "/power1_average", -1)
+            uw = uw if uw >= 0 else num(h + "/power1_input", -1)
+            if uw < 0:
+                return -1
+            prev = state.get("draw", -1)
+            state["draw"] = uw / 1e6 if prev < 0 else prev + (uw / 1e6 - prev) * 0.5
+            return state["draw"]
+    return -1
+
+
 def package_watts(state, now):
-    """Processor package power from RAPL (energy delta / time delta between two calls)."""
+    """Processor package power from RAPL (energy delta / time delta between two calls). Most systems let only root read that."""
     for z in sorted(glob.glob("/sys/class/powercap/intel-rapl:*")):
         if rd(z + "/name", "").startswith("package"):
             e = num(z + "/energy_uj", -1)
             if e < 0:
-                return -1
+                return amd_watts(state)
             rng = num(z + "/max_energy_range_uj", 0)
             last = state.get("rapl")
             state["rapl"] = [e, now]
@@ -83,7 +98,7 @@ def package_watts(state, now):
             w = w if prev < 0 else prev + (w - prev) * 0.5
             state["draw"] = w
             return w
-    return -1
+    return amd_watts(state)
 
 
 # ---------------------------------------------------------------- the laptop's draw (Windows LaptopDraw.cs)

@@ -285,7 +285,8 @@ def record(battery=None, menu=None):
         "prefs": prefs(),
         "signIn": sign_in(),
     })
-    import desks
+    import desks, updates
+    d["updates"] = updates.sources()
     d.update(desks.record())
     return d
 

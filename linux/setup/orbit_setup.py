@@ -18,7 +18,7 @@ the widget's settings card ("Remove Orbit"), which opens --remove.
   orbit-setup --demo [again|single|auto]   reads and changes nothing; again: begun on Windows; single: no Windows here
 Log: ~/.cache/gpu-orbit/setup.log
 """
-import json, os, re, shutil, subprocess, sys, threading, time
+import ast, json, os, re, shutil, subprocess, sys, threading, time
 
 from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QLocale, Qt
 from PySide6.QtGui import QGuiApplication, QFontDatabase, QIcon
@@ -195,6 +195,34 @@ def panel_command():
     return ["/usr/bin/python3", "-I", os.path.join(SHARE, "panel", "orbit_panel.py")]
 
 
+def gnome_list(key, want):
+    """GNOME's own list of extensions, with ours in it (want) or not. (rc, what it says now)"""
+    rc, out = run(["gsettings", "get", "org.gnome.shell", key], 20)
+    if rc:
+        return rc, out
+    try:
+        now = [str(x) for x in ast.literal_eval(out.replace("@as", "", 1).strip())]
+    except (ValueError, SyntaxError, TypeError):
+        return 1, "unreadable: " + out[-200:]
+    if (GNOME_EXT in now) != want:
+        now = now + [GNOME_EXT] if want else [x for x in now if x != GNOME_EXT]
+        rc, out = run(["gsettings", "set", "org.gnome.shell", key, str(now) if now else "[]"], 20)
+        if rc:
+            return rc, out
+    return 0, str(now)
+
+
+def gnome_extension(on):
+    """Turns the extension on or off. gnome-extensions only does it for one that the running shell has found, so not right
+    after a first install, nor outside GNOME: there it goes into the shell's settings, which count from the next login."""
+    if not shutil.which("gnome-extensions"):
+        return 0, "no GNOME here"
+    rc, out = run(["gnome-extensions", "enable" if on else "disable", GNOME_EXT], 20)
+    a = gnome_list("enabled-extensions", on)
+    b = gnome_list("disabled-extensions", False)
+    return a[0] or b[0], f"{rc} {out[-160:]} | enabled: {a[1][-300:]}"
+
+
 def panel_route(on, now=True):
     """Outside Plasma: Orbit in the tray or GNOME's top bar, from login (an autostart entry that starts it as its own user
     unit, so Remove can stop it), and now. Not in a Plasma session (NotShowIn=KDE), where the widget is in the panel: from
@@ -286,7 +314,7 @@ def arrive(c):
             if not widget_on_panel():
                 add_widget(c.get("panel"), c.get("place"))
         elif desktop() == "gnome":
-            run(["gnome-extensions", "enable", GNOME_EXT], 20)
+            log("gnome extension:", *gnome_extension(True))
             top_bar_place(c.get("place"))
         if c.get("asked"):                              # without another desktop's menu to take over there was no question
             import urllib.request
@@ -520,15 +548,14 @@ class Setup(QObject):
             # every desktop here gets its own part, whichever this runs on: Plasma the widget, GNOME the top bar, others the tray
             rc, out = panel_route(True, desktop() != "plasma")
             log("tray:", rc, out[-300:])
-            if desktop() != "gnome" and shutil.which("gnome-extensions"):
-                rc, out = run(["gnome-extensions", "enable", GNOME_EXT], 20)
-                log("gnome extension, for a GNOME session:", rc, out[-200:])
+            if desktop() != "gnome":
+                log("gnome extension, for a GNOME session:", *gnome_extension(True))
             if desktop() == "gnome":
                 # GNOME finds an extension installed since login only at the next login: say so on the last page
-                rc, out = run(["gnome-extensions", "enable", GNOME_EXT], 20)
+                rc, out = gnome_extension(True)
                 rc2, info = run(["gnome-extensions", "info", GNOME_EXT], 20)
-                log("gnome extension:", rc, out[-200:], info[-200:])
-                self._relogin = "ACTIVE" not in info.upper()
+                log("gnome extension:", rc, out, info[-200:])
+                self._relogin = not re.search(r"\bACTIVE\b", info)
                 self.addYourselfChanged.emit()
                 top_bar_place(c.get("place"))
             if desktop() == "plasma" and not widget_on_panel():
@@ -621,8 +648,7 @@ class Setup(QObject):
             shutil.rmtree(DATA, ignore_errors=True)
         hide_entry(False)
         panel_route(False)
-        if shutil.which("gnome-extensions"):
-            run(["gnome-extensions", "disable", GNOME_EXT], 20)
+        gnome_extension(False)
         if desktop() == "plasma":
             rc, out = plasma_script(f"panels().forEach(function(p){{p.widgets().forEach(function(w){{ if (w.type=='{PLASMOID_ID}') w.remove(); }})}})")
             log("widget: removed", rc, out)

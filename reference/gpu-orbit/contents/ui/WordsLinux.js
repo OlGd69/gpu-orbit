@@ -49,8 +49,6 @@ var words = {
 "Type your password": ["Passwort eingeben", "Tapez votre mot de passe", "Escribe tu contraseña", "Digite sua senha", "输入密码", "輸入密碼", "パスワードを入力", "Parolanızı yazın"],
 "Face or password": ["Gesicht oder Passwort", "Visage ou mot de passe", "Cara o contraseña", "Rosto ou senha", "人脸或密码", "臉部或密碼", "顔かパスワード", "Yüz veya parola"],
 "Look at the camera, or type your password": ["In die Kamera schauen oder Passwort eingeben", "Regardez la caméra ou tapez votre mot de passe", "Mira a la cámara o escribe tu contraseña", "Olhe para a câmera ou digite sua senha", "看向摄像头，或输入密码", "看向相機，或輸入密碼", "カメラを見るか、パスワードを入力", "Kameraya bakın veya parolanızı yazın"],
-"Asking dnf": ["Frage dnf", "Interrogation de dnf", "Consultando dnf", "Consultando o dnf", "正在询问 dnf", "正在詢問 dnf", "dnf に確認中", "dnf’ye soruluyor"],
-"Asking dnf and Flatpak": ["Frage dnf und Flatpak", "Interrogation de dnf et Flatpak", "Consultando dnf y Flatpak", "Consultando o dnf e o Flatpak", "正在询问 dnf 和 Flatpak", "正在詢問 dnf 和 Flatpak", "dnf と Flatpak に確認中", "dnf ve Flatpak’e soruluyor"],
 "Repos": ["Quellen", "Dépôts", "Repos", "Repos", "软件源", "軟體源", "リポジトリ", "Depolar"],
 "Loading repositories": ["Lade Paketquellen", "Chargement des dépôts", "Cargando repositorios", "Carregando repositórios", "正在加载软件源", "正在載入軟體源", "リポジトリを読み込み中", "Depolar yükleniyor"],
 "Packages": ["Pakete", "Paquets", "Paquetes", "Pacotes", "软件包", "套件", "パッケージ", "Paketler"],
@@ -80,7 +78,6 @@ var words = {
 "Show the on-screen keyboard": ["Bildschirmtastatur zeigen", "Afficher le clavier à l’écran", "Mostrar el teclado en pantalla", "Mostrar o teclado na tela", "显示屏幕键盘", "顯示螢幕鍵盤", "スクリーンキーボードを表示", "Ekran klavyesini göster"],
 "On-screen keyboard": ["Bildschirmtastatur", "Clavier à l’écran", "Teclado en pantalla", "Teclado na tela", "屏幕键盘", "螢幕鍵盤", "スクリーンキーボード", "Ekran klavyesi"],
 "Same as the system": ["Wie das System", "Comme le système", "Igual que el sistema", "Igual ao sistema", "跟随系统", "跟隨系統", "システムと同じ", "Sistemle aynı"],
-"Checks dnf and Flatpak every hour": ["Prüft dnf und Flatpak stündlich", "Vérifie dnf et Flatpak toutes les heures", "Comprueba dnf y Flatpak cada hora", "Verifica dnf e Flatpak a cada hora", "每小时检查 dnf 和 Flatpak", "每小時檢查 dnf 和 Flatpak", "dnf と Flatpak を毎時確認", "dnf ve Flatpak’i saatte bir denetler"],
 "Dual boot": ["Dual-Boot", "Double démarrage", "Arranque dual", "Dual boot", "双系统", "雙系統", "デュアルブート", "Çift önyükleme"],
 "Connected to Windows": ["Mit Windows verbunden", "Connecté à Windows", "Conectado a Windows", "Conectado ao Windows", "已连接 Windows", "已連接 Windows", "Windows と接続済み", "Windows’a bağlı"],
 "Install Orbit on Windows next": ["Als Nächstes Orbit unter Windows installieren", "Installez ensuite Orbit sur Windows", "Ahora instala Orbit en Windows", "Agora instale o Orbit no Windows", "接下来在 Windows 上安装 Orbit", "接下來在 Windows 上安裝 Orbit", "次は Windows に Orbit をインストール", "Sırada Windows’a Orbit kurmak var"],
@@ -115,5 +112,6 @@ var words = {
 "In the middle": ["In der Mitte", "Au milieu", "En el centro", "No meio", "居中", "置中", "中央", "Ortada"],
 "At the top": ["Ganz oben", "En haut", "Arriba", "No topo", "最上方", "最上方", "上端", "En üstte"],
 "At the bottom": ["Ganz unten", "En bas", "Abajo", "Embaixo", "最下方", "最下方", "下端", "En altta"],
+"Checks {0} every hour": ["Prüft stündlich {0}", "Vérifie {0} toutes les heures", "Comprueba {0} cada hora", "Verifica {0} a cada hora", "每小时检查 {0}", "每小時檢查 {0}", "{0} を 1 時間ごとに確認", "{0} her saat denetlenir"],
 "Linux": ["Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux"]
 };

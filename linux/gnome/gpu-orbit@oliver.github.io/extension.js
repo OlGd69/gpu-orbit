@@ -15,6 +15,7 @@ const PATH = '/org/oliver/GpuOrbit/Panel';
 const IFACE = `<node><interface name="${NAME}">
   <method name="GetState"><arg type="s" direction="out"/></method>
   <method name="Toggle"><arg type="i"/><arg type="i"/><arg type="i"/><arg type="i"/></method>
+  <method name="ToggleOn"><arg type="s" direction="in"/></method>
   <method name="Claim"/><method name="Release"/>
   <signal name="State"><arg type="s"/></signal>
 </interface></node>`;
@@ -90,7 +91,9 @@ class Orbit extends PanelMenu.Button {
                     this._label.ease({opacity: 255, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
                 }});
         }
-        this._label.set_style(`color: rgb(${MODE[s.mode] ? MODE[s.mode].map(v => Math.round(v * 255)).join(',') : '245,211,97'});`);
+        const font = String(s.font || '').replace(/['";\\{}]/g, '');
+        this._label.set_style(`color: rgb(${MODE[s.mode] ? MODE[s.mode].map(v => Math.round(v * 255)).join(',') : '245,211,97'});`
+            + (font ? ` font-family: '${font}';` : '') + (s.weight > 0 ? ` font-weight: ${s.weight | 0};` : ''));
         const p = Math.max(0, Math.min(2, s.profile | 0));
         this._from = {...this._now};
         this._to = {fill: p + 1, ring: PROFILE[p], core: MODE[s.mode] || MODE.hybrid, gi: GI[s.mode] ?? 1,
@@ -164,7 +167,13 @@ class Orbit extends PanelMenu.Button {
         }
         const [x, y] = this.get_transformed_position();
         const [w, h] = this.get_transformed_size();
-        this._proxy.ToggleRemote(Math.round(x), Math.round(y), Math.round(w), Math.round(h), () => {});
+        const at = [x, y, w, h].map(Math.round);
+        // orbit-panel is an X11 program, and with a fractional scale X11 has the screens elsewhere: it gets them as GNOME has them
+        const lm = Main.layoutManager;
+        const on = {at, screen: lm.findIndexForActor(this), screens: lm.monitors.map(m => [m.x, m.y, m.width, m.height])};
+        this._proxy.ToggleOnRemote(JSON.stringify(on), (_r, err) => {
+            if (err) this._proxy?.ToggleRemote(...at, () => {});         // an orbit-panel from before an update
+        });
         return Clutter.EVENT_STOP;
     }
 

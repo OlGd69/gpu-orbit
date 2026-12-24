@@ -419,7 +419,8 @@ Item {
     function switches() {
         const v = []
         if (dev.channel && dev.channel !== "dev") v.push(["orbitUpdates", "Orbit updates", "Checks GitHub once a day"])
-        v.push(["appUpdates", "App updates", "Checks dnf and Flatpak every hour"])
+        if (dev.updates === undefined || dev.updates.length)
+            v.push(["appUpdates", "App updates", tr("Checks {0} every hour").replace("{0}", (dev.updates || ["dnf", "Flatpak"]).join(" \u00B7 "))])
         if (dev.manyDesktops) v.push(["syncDesktops", "Sync menus between desktops", dev.desktops.join(" \u00B7 ")])
         return v
     }

@@ -272,7 +272,10 @@ PlasmoidItem {
         onNewData: (source, data) => {
             disconnectSource(source)
             let j = null
-            try { j = JSON.parse(data["stdout"]) } catch (e) { return }
+            try { j = JSON.parse(data["stdout"]) } catch (e) {
+                if (source.indexOf(" check") >= 0) { root.updChecking = false; root.updates = Object.assign({}, root.updates, { error: ["system"] }) }
+                return
+            }
             if (source.indexOf(" status") >= 0) root.updStatus(j)
             else if (j && j.checked !== undefined) {
                 // a click's "Checking" stays up long enough to read (and pulse) even when dnf answers at once
@@ -322,6 +325,7 @@ PlasmoidItem {
         updCheckAt = Date.now()
         updExec.connectSource("python3 '" + codePath("updates.py") + "' check" + (force ? " refresh" : "") + " # " + Date.now())
     }
+    function openUpdater() { launcher.connectSource("python3 '" + codePath("updates.py") + "' open # " + Date.now()) }
     function openUpdateDetails() { launcher.connectSource("setsid -f xdg-open \"$HOME/.cache/gpu-orbit/updates-check.txt\" >/dev/null 2>&1 # " + Date.now()) }
     // on their own only with "App updates" on (the settings card); a click on the tile still checks
     readonly property bool appUpdates: !device.prefs || device.prefs.appUpdates !== false

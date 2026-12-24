@@ -155,7 +155,7 @@ PlasmaCore.Dialog {
             const line = "side panel: menu " + x + "," + y + " " + width + "x" + height + " | widget " + Math.round(a.x) + "," + Math.round(a.y)
                        + " " + anchorItem.width + "x" + anchorItem.height + " | stand-in y " + cardAnchor.y + " h" + cardAnchor.height
                        + " | settings " + setDlg.x + "," + setDlg.y + " h" + setDlg.height
-            if (line !== sideLog) { sideLog = line; console.warn("GPU Orbit: sides: " + line) }
+            if (line !== sideLog) { sideLog = line; sideLogT.restart() }
             return
         }
         sideRight = left < sx && x + cardX + cardW + padGap + cardW <= sx + sw
@@ -170,9 +170,10 @@ PlasmaCore.Dialog {
                    + " card y+" + cardY + " h" + cardH + " | pad " + padDlg.x + "," + padDlg.y + " h" + padDlg.height + (padDlg.visible ? "" : " (hidden)")
                    + " | settings " + setDlg.x + "," + setDlg.y + " h" + setDlg.height + (setDlg.visible ? "" : " (hidden)")
                    + " | anchor y " + (anchorItem ? Math.round(anchorItem.mapToGlobal(0, 0).y) + " h" + anchorItem.height : "-")
-        if (line !== sideLog) { sideLog = line; console.warn("GPU Orbit: sides: " + line) }
+        if (line !== sideLog) { sideLog = line; sideLogT.restart() }
     }
     property string sideLog: ""
+    property Timer sideLogT: Timer { interval: 700; onTriggered: console.warn("GPU Orbit: sides: " + dlg.sideLog) }
     onXChanged: Qt.callLater(placeSides)
     onYChanged: Qt.callLater(placeSides)
     onCardHChanged: Qt.callLater(placeSides)
@@ -821,10 +822,10 @@ PlasmaCore.Dialog {
             updBar.title = "Checking"
             updBar.pulsing = true
             updBar.value = c ? Math.max(1, Math.round(100 * c.frac)) : 0
-            const what = !c ? (small ? "Asking dnf" : "Asking dnf and Flatpak")
+            const what = !c ? "Checking\u2026"
                        : ({ repos: small ? "Repos" : "Loading repositories", packages: small ? "Packages" : "Comparing packages",
                             approval: small ? "Conflicts" : "Looking at conflicts", security: small ? "Security" : "Security notices",
-                            flatpak: "Flatpak", apps: small ? "Apps" : "AppImages" })[c.step] || "Asking dnf"
+                            flatpak: "Flatpak", apps: small ? "Apps" : "AppImages" })[c.step] || "Checking\u2026"
             updBar.setDetails(what, c ? Math.round(100 * c.frac) + " %" : "", "")
             return
         }
@@ -845,10 +846,11 @@ PlasmaCore.Dialog {
         }
         if (n === 0 && u.apps === 0) {
             updBar.icon = "check_circle"
-            updBar.title = err ? "Updates" : "Up to date"
             const t = u.checked ? new Date(u.checked * 1000) : null
+            updBar.title = err || !t ? "Updates" : "Up to date"
             const nh = (u.held || []).length
-            updBar.setDetails(err ? "Can't check" : nh ? nh + " held back" : t ? "Checked " + Qt.formatTime(t, "hh:mm") : "Checking\u2026",
+            updBar.setDetails(err ? "Can't check" : nh ? nh + " held back" : t ? "Checked " + Qt.formatTime(t, "hh:mm")
+                              : orbit.updChecking ? "Checking\u2026" : "Not checked yet",
                               nh && t && !small ? "Checked " + Qt.formatTime(t, "hh:mm") : "", "")
             return
         }
@@ -870,6 +872,9 @@ PlasmaCore.Dialog {
         if (orbit.updRunning || orbit.updStarting) return
         if (p.phase === "failed" && orbit.updLastPhase === "failed") { close(); orbit.openUpdateLog(); return }
         if ((u.erase || []).length) { askItem("erase"); return }      // the actions bar asks: allow the removals?
+        if (u.system > 0 && u.opens) {         // not dnf: the system's own updater installs (without one, just the list)
+            close(); if (u.opens === "window") orbit.openUpdater(); else orbit.openUpdateDetails(); return
+        }
         if (u.system + u.flatpak > 0) { orbit.runUpdates(false); return }
         if (u.apps > 0) { close(); orbit.openBauh(); return }
         if (orbit.widgetNew) { askItem("widget"); return }      // the actions bar asks: install it now?

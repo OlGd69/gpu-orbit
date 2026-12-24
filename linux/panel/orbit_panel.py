@@ -423,7 +423,8 @@ class Host(QObject):
             self.redraw()
             self.wait_for_tray()
         self.claimed = False
-        for sig in ("modeChanged", "profileChanged", "dgpuAwakeChanged", "pendingChanged", "hubOkChanged", "langChanged"):
+        for sig in ("modeChanged", "profileChanged", "dgpuAwakeChanged", "pendingChanged", "hubOkChanged", "langChanged",
+                    "uiFontChanged", "uiWeightChanged"):
             getattr(self.root, sig).connect(self.publish)
         self.bus = Bus(self)
         self.root.topBarPlaceChanged.connect(self.publish)      # moved in the settings card
@@ -436,7 +437,8 @@ class Host(QObject):
         return json.dumps({"mode": mode, "name": call_ret(r, "tr", call_ret(r, "modeName", mode)) or mode.capitalize(),
                            "profile": r.property("profile"), "awake": bool(r.property("dgpuAwake")),
                            "pending": str(r.property("pending") or ""), "ok": bool(r.property("hubOk")),
-                           "place": str(r.property("topBarPlace") or "tray")})
+                           "place": str(r.property("topBarPlace") or "tray"),
+                           "font": str(r.property("uiFont") or ""), "weight": int(r.property("uiWeight") or 0)})
 
     def publish(self, *_):
         self.bus.State.emit(self.state())
@@ -447,6 +449,20 @@ class Host(QObject):
         log("claimed by the GNOME extension" if on else "released by the GNOME extension")
         if self.tray:
             self.tray.setVisible(not on and QSystemTrayIcon.isSystemTrayAvailable())
+
+    def menu_on(self, on):
+        """The menu from GNOME's button: at = x, y, w, h and every screen's x, y, w, h, all as GNOME counts them. X11 counts
+        in pixels of the largest scale (rounded up), and Qt divides sizes by it but not the screens' corners."""
+        x, y, w, h = on["at"]
+        mx, my, mw, mh = on["screens"][on["screen"]]
+        for s in QGuiApplication.screens():
+            g, d = s.geometry(), s.devicePixelRatio()
+            k = g.width() * d / mw
+            if abs(g.height() * d - mh * k) <= 3 and abs(g.x() - mx * k) <= 3 and abs(g.y() - my * k) <= 3:
+                f = k / d
+                return self.menu_at(round(g.x() + (x - mx) * f), round(g.y() + (y - my) * f), round(w * f), round(h * f))
+        log("no X11 screen like GNOME's", on, [(s.name(), s.geometry().getRect(), s.devicePixelRatio()) for s in QGuiApplication.screens()])
+        self.menu_at(x, y, w, h)
 
     def menu_at(self, x, y, w, h):
         """The menu from a button at (x, y, w, h) in the top bar (the extension's coordinates)."""
@@ -588,6 +604,10 @@ class Bus(QObject):
     @Slot(int, int, int, int)
     def Toggle(self, x, y, w, h):
         self.host.menu_at(x, y, w, h)
+
+    @Slot(str)
+    def ToggleOn(self, on):
+        self.host.menu_on(json.loads(on))
 
     @Slot(str)
     def SetPlace(self, place):
