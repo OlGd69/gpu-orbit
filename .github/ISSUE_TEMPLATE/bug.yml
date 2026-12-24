@@ -1,0 +1,35 @@
+name: Something doesn't work
+description: A bug in Orbit on Windows or Linux
+labels: [bug]
+body:
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop
+      placeholder: ROG Strix G16 G614JI
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows 11, "Linux, KDE Plasma", "Linux, GNOME", "Linux, another desktop"]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot or short video helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Orbit's menu > settings (the gear) > Copy diagnostics, then paste it here. Have a look at it before you send it.
+      render: text
