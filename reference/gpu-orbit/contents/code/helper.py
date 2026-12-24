@@ -485,7 +485,7 @@ def fn_listener():
     import fnesc
     while True:
         try:
-            fnesc.main()
+            fnesc.main(lambda: HUB.ask("state"))
         except Exception as e:
             log("Fn+Esc listener stopped:", repr(e))
             time.sleep(5)

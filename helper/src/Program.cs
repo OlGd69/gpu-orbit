@@ -221,7 +221,7 @@ static class Program
     static string RunKbd(string cmd, bool fromWidget)
     {
         var store = engine.Store;
-        if (!store.KeyboardSync && cmd != "release") return "keyboard sync is off";
+        if (!store.Lights && cmd != "release") return "keyboard sync is off";
         if (!Laptop.Animates) return "no keyboard lighting this can animate";
         if (cmd.StartsWith("fade") && !store.DgpuKeyboard) return "dGPU keyboard flash is off";
         // several taskbars (one widget each) send the same job's command: run it once
@@ -385,7 +385,7 @@ static class Program
                     var s = engine.Store;
                     if (kv[0].Equals("keyboardSync", StringComparison.OrdinalIgnoreCase))
                     {
-                        s.KeyboardSync = on;
+                        (s.KeyboardSync, s.KeyboardAsked) = (on, true);
                         if (!on) keyboard.Run("release");
                     }
                     else if (kv[0].Equals("dgpuKeyboard", StringComparison.OrdinalIgnoreCase)) s.DgpuKeyboard = on;

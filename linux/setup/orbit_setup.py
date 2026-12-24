@@ -7,7 +7,7 @@ laptop), Install. Texts: strings.json, made from setup/Strings.cs by
 
 The package (gpu-orbit.spec) has already put every file in place, switched off. "Install" turns on what was chosen, for
 this user: the helper's service, the widget in the panel, dual boot. Nothing is changed before that click. Root is asked
-for once, and only when a step needs it (asusctl missing).
+for once, and only when a step needs it (G-Helper or asusctl missing).
 
   orbit-setup                    the setup
   orbit-setup --remove           take Orbit out: this user's part, then the package (one password prompt)
@@ -245,8 +245,52 @@ def panel_route(on, now=True):
 
 
 def asusctl_installable():
-    """Whether _root_asusctl has a source for asusctl here: Fedora's COPR, openSUSE, Arch."""
+    """Whether ROOT_PARTS has a source for asusctl here: Fedora's COPR, openSUSE, Arch."""
     return bool(shutil.which("dnf") or shutil.which("zypper") or shutil.which("pacman"))
+
+
+# Run as root (pkexec): $1 installs G-Helper, $2 asusctl. G-Helper comes with its own installer, the one of its latest
+# release; it is told who the user is as sudo would. 41 and 42 say which of the two failed.
+ROOT_PARTS = r"""
+pm=; for p in dnf zypper pacman apt-get; do command -v $p >/dev/null && { pm=$p; break; }; done
+if [ -n "$1" ]; then
+    echo "@orbit ghelper run"
+    user=$(id -nu "$PKEXEC_UID") || exit 41
+    if ! command -v curl >/dev/null && ! command -v wget >/dev/null; then
+        case $pm in
+            dnf) dnf -y install curl ;; zypper) zypper -n install curl ;; pacman) pacman -S --noconfirm curl ;;
+            apt-get) apt-get -y install curl || { apt-get update && apt-get -y install curl; } ;;
+        esac
+    fi
+    d=$(mktemp -d) || exit 41
+    trap 'rm -rf "$d"' EXIT
+    python3 -I - "$d/install.sh" <<'PY' || exit 41
+import re, sys, urllib.request
+repo = "utajum/g-helper-linux"
+tag = urllib.request.urlopen(f"https://github.com/{repo}/releases/latest", timeout=30).geturl().rsplit("/", 1)[-1]
+if not re.fullmatch(r"v\d+(\.\d+)+", tag):
+    sys.exit("no release: " + tag)
+text = urllib.request.urlopen(f"https://raw.githubusercontent.com/{repo}/{tag}/install/install.sh", timeout=30).read()
+if not text.startswith(b"#!"):
+    sys.exit("not a script")
+open(sys.argv[1], "wb").write(text)
+print("G-Helper", tag)
+PY
+    SUDO_USER=$user TERM=dumb bash "$d/install.sh" </dev/null || exit 41
+    [ -x /opt/ghelper/ghelper ] || exit 41
+    echo "@orbit ghelper ok"
+fi
+if [ -n "$2" ]; then
+    echo "@orbit asusctl run"
+    case $pm in
+        dnf) dnf -y copr enable lukenukem/asus-linux && dnf -y install asusctl ;;
+        zypper) zypper -n install asusctl ;;
+        pacman) pacman -S --noconfirm asusctl ;;
+        *) false ;;
+    esac && systemctl enable --now asusd || exit 42
+    echo "@orbit asusctl ok"
+fi
+"""
 
 
 def remove_package():
@@ -368,6 +412,10 @@ class Setup(QObject):
     def relogin(self):
         return getattr(self, "_relogin", False)
 
+    @Property(bool, notify=addYourselfChanged)
+    def reloginGhelper(self):
+        return getattr(self, "_relogin_ghelper", False)
+
     @Property("QVariantList", notify=changed)
     def languages(self):
         return self._strings["names"]
@@ -413,7 +461,7 @@ class Setup(QObject):
     def look(self):
         asus = "ASUS" in (open("/sys/class/dmi/id/sys_vendor").read().upper() if os.path.exists("/sys/class/dmi/id/sys_vendor") else "")
         self._asus = asus or bool(self._demo)
-        gh = os.path.exists("/opt/ghelper/ghelper")
+        gh = os.path.exists("/opt/ghelper/ghelper") or bool(shutil.which("ghelper"))
         asusctl = shutil.which("asusctl")
         av = run(["asusctl", "--version"], 5)[1].split("\n")[0].split()[-1] if asusctl else ""
         on_panel = widget_on_panel() if desktop() == "plasma" and not self._demo else False
@@ -433,7 +481,7 @@ class Setup(QObject):
             ps = []
         self._panels = sorted(ps, key=lambda p: -((2 if p.get("tray") else 0) + (1 if p.get("screen") == 0 else 0)))
         self._parts = [
-            {"key": "ghelper", "name": "G-Helper", "state": "here" if gh else "l.ghelper.get", "version": ""},
+            {"key": "ghelper", "name": "G-Helper", "state": "here" if gh else "get", "version": ""},
             # where the system can't install asusctl (Debian, Ubuntu), Orbit writes to the keyboard and battery itself (backend.py)
             {"key": "asusctl", "name": "asusctl", "state": "here" if asusctl else "get" if asusctl_installable() else "l.asusctl.direct",
              "version": av if re.match(r"^[\d.]+$", av or "") else ""},
@@ -441,6 +489,8 @@ class Setup(QObject):
         ]
         if self._demo:
             self._parts[0]["state"] = self._parts[1]["state"] = "here"
+            if os.environ.get("ORBIT_SETUP_DEMO_GET") == "1":          # the demo without G-Helper and asusctl
+                self._parts[0]["state"] = self._parts[1]["state"] = "get"
             if os.environ.get("ORBIT_SETUP_DEMO_DIRECT") == "1":       # the demo as Debian or Ubuntu see it
                 self._parts[1]["state"] = "l.asusctl.direct"
         # dual boot
@@ -513,7 +563,8 @@ class Setup(QObject):
         if self._demo:
             for k in ("ghelper", "asusctl", "orbit"):
                 self.told.emit(k, "run"); time.sleep(1.4); self.told.emit(k, "ok")
-            self._relogin = os.environ.get("ORBIT_SETUP_DEMO_RELOGIN") == "1"      # the demo as after a first install on GNOME
+            self._relogin_ghelper = os.environ.get("ORBIT_SETUP_DEMO_GET") == "1"
+            self._relogin = self._relogin_ghelper or os.environ.get("ORBIT_SETUP_DEMO_RELOGIN") == "1"    # as after a first install on GNOME
             self.addYourselfChanged.emit()
             return self.ended.emit("", "")
         too = bool(c.get("linuxToo")) and self._dual["windows"]
@@ -525,14 +576,18 @@ class Setup(QObject):
                 if err:
                     return self.ended.emit("l.err.efi", err)
             # root, once, only for what is missing
-            self.told.emit("ghelper", "ok" if self._parts[0]["state"] == "here" else "fail")
-            if self._parts[1]["state"] == "get":
-                self.told.emit("asusctl", "run")
-                rc, out = self._root_asusctl()
-                if rc != 0:
-                    self.told.emit("asusctl", "fail")
-                    return self.ended.emit("err.declined" if rc in (126, 127) else "l.err.asusctl", "")
-            self.told.emit("asusctl", "ok")
+            get = [p["key"] for p in self._parts if p["state"] == "get"]
+            for k in ("ghelper", "asusctl"):
+                if k not in get:
+                    self.told.emit(k, "ok")
+            if get:
+                self.told.emit(get[0], "run")
+                err = self._root_parts("ghelper" in get, "asusctl" in get)
+                if err:
+                    return self.ended.emit(err, "")
+            if "ghelper" in get:            # its installer put the user in the input group, which counts from the next login
+                self._relogin = self._relogin_ghelper = True
+                self.addYourselfChanged.emit()
             # Orbit for this user: the helper, the widget, the choices
             self.told.emit("orbit", "run")
             # into what is there: the settings card keeps its own choices in the same file
@@ -557,7 +612,7 @@ class Setup(QObject):
                 rc, out = gnome_extension(True)
                 rc2, info = run(["gnome-extensions", "info", GNOME_EXT], 20)
                 log("gnome extension:", rc, out, info[-200:])
-                self._relogin = not re.search(r"\bACTIVE\b", info)
+                self._relogin = "ghelper" in get or not re.search(r"\bACTIVE\b", info)
                 self.addYourselfChanged.emit()
                 top_bar_place(c.get("place"))
             if desktop() == "plasma" and not widget_on_panel():
@@ -602,20 +657,32 @@ class Setup(QObject):
                 time.sleep(0.5)
         return False
 
-    def _root_asusctl(self):
-        """The one password prompt: asusctl from the distribution's usual source."""
-        pm = "dnf" if shutil.which("dnf") else "zypper" if shutil.which("zypper") else "pacman" if shutil.which("pacman") else ""
-        if pm == "dnf":
-            script = "dnf -y copr enable lukenukem/asus-linux && dnf -y install asusctl && systemctl enable --now asusd"
-        elif pm == "zypper":
-            script = "zypper -n install asusctl && systemctl enable --now asusd"
-        elif pm == "pacman":
-            script = "pacman -S --noconfirm asusctl && systemctl enable --now asusd"
-        else:
-            return 1, "no package manager known"
-        rc, out = run(["pkexec", "/bin/sh", "-c", script], 900)
-        log("asusctl:", rc, out[-600:])
-        return rc, out
+    def _root_parts(self, ghelper, asusctl):
+        """The one password prompt: what is missing of G-Helper and asusctl. "" when all went well, or the text that says what didn't."""
+        try:
+            p = subprocess.Popen(["pkexec", "/bin/sh", "-c", ROOT_PARTS, "sh", "1" if ghelper else "", "1" if asusctl else ""],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        except OSError as e:
+            log("parts:", repr(e))
+            return "err.admin"
+        stop = threading.Timer(1800, p.kill)
+        stop.start()
+        out = []
+        for line in p.stdout:
+            m = re.match(r"@orbit (ghelper|asusctl) (run|ok)$", line.strip())
+            if m:
+                self.told.emit(*m.groups())
+            else:
+                out.append(line)
+        rc = p.wait()
+        stop.cancel()
+        log("parts:", rc, "".join(out)[-3000:])
+        if rc == 0:
+            return ""
+        if rc in (126, 127):
+            return "err.declined"
+        self.told.emit("asusctl" if rc == 42 else "ghelper", "fail")
+        return "l.err.asusctl" if rc == 42 else "l.err.ghelper"
 
     # ---- removing (this user's part; the package itself goes with the package manager)
     @Slot(bool)

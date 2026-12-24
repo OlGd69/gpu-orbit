@@ -210,10 +210,11 @@ Window {
             if (win.phase !== "busy") return
             const z = Object.assign({}, partState)
             const part = setup.parts.find(p => p.key === key)
+            const was = z[key]              // "run" comes twice where root is asked: before the password, and once it's in
             if (s === "ok" && z[key] !== "ok" && z[key] !== "here") landed++
             z[key] = s === "ok" && part && (part.state === "here" || part.state === "l.asusctl.direct") ? part.state : s
             partState = z
-            if (s === "run" && part) { bigText = part.name; smallText = key === "asusctl" ? tr("l.approve") : tr("run") }
+            if (s === "run" && part) { bigText = part.name; smallText = key === "orbit" || was === "run" || z.ghelper === "ok" ? tr("run") : tr("l.approve") }
             const n = Math.max(1, setup.parts.length)
             if (s === "ok") orbit.filled(3 * landed / n, orbit.profileColors[1], 700, 2)
             else if (s === "run") orbit.filled(3 * (landed + 0.85) / n, orbit.profileColors[1], 14000, 2)
@@ -225,6 +226,7 @@ Window {
             if (err === "") {
                 smallText = setup.removing ? tr("l.remove.sub")
                           : setup.addWidgetYourself ? tr("l.add.widget")
+                          : setup.reloginGhelper ? tr("l.ghelper.relogin")
                           : setup.relogin ? tr("l.gnome.relogin")
                           : linuxToo && setup.dual.windows && setup.dual.other !== "installed" ? fmt(tr("db.next"), setup.dual.name) : tr("l.done.sub")
                 orbit.filled(setup.removing ? 0 : 3, orbit.profileColors[0], 900, 1)

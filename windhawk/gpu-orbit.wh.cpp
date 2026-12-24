@@ -206,13 +206,8 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"{0} failures", L"{0} Fehler", L"{0} échecs", L"{0} errores", L"{0} falhas", L"{0} 个失败", L"{0} 個失敗", L"{0} 件失敗", L"{0} hata"},
     {L"1 update failed", L"1 Update fehlgeschlagen", L"Échec d’une mise à jour", L"Falló 1 actualización", L"1 atualização falhou", L"1 个更新失败", L"1 個更新失敗", L"更新 1 件が失敗", L"1 güncelleme başarısız"},
     {L"{0} updates failed", L"{0} Updates fehlgeschlagen", L"Échec de {0} mises à jour", L"Fallaron {0} actualizaciones", L"{0} atualizações falharam", L"{0} 个更新失败", L"{0} 個更新失敗", L"更新 {0} 件が失敗", L"{0} güncelleme başarısız"},
-    {L"Update 1 app?", L"1 App updaten?", L"Mettre à jour 1 app ?", L"¿Actualizar 1 app?", L"Atualizar 1 app?", L"更新 1 个应用？", L"更新 1 個應用程式？", L"アプリ 1 件を更新？", L"1 uygulama güncellensin mi?"},
-    {L"Update {0} apps?", L"{0} Apps updaten?", L"Mettre à jour {0} apps ?", L"¿Actualizar {0} apps?", L"Atualizar {0} apps?", L"更新 {0} 个应用？", L"更新 {0} 個應用程式？", L"アプリ {0} 件を更新？", L"{0} uygulama güncellensin mi?"},
-    {L"Update {0}?", L"{0} updaten?", L"Installer {0} ?", L"¿Instalar {0}?", L"Atualizar {0}?", L"更新 {0} 个？", L"更新 {0} 個？", L"{0} 件を更新？", L"{0} kurulsun mu?"},
-    {L"Update it?", L"Updaten?", L"Installer ?", L"¿Actualizar?", L"Atualizar?", L"更新？", L"更新？", L"更新する？", L"Güncellensin mi?"},
-    {L"Update Orbit?", L"Orbit updaten?", L"Mettre à jour Orbit ?", L"¿Actualizar Orbit?", L"Atualizar o Orbit?", L"更新 Orbit？", L"更新 Orbit？", L"Orbit を更新？", L"Orbit güncellensin mi?"},
-    {L"Click again", L"Nochmal klicken", L"Cliquez encore", L"Haz clic otra vez", L"Clique de novo", L"再次点击", L"再按一次", L"もう一度クリック", L"Tekrar tıkla"},
-    {L"to {0}", L"auf {0}", L"vers {0}", L"a {0}", L"para {0}", L"至 {0}", L"至 {0}", L"{0} へ", L"{0} sürümüne"},
+    {L"Install 1 update?", L"1 Update installieren?", L"Installer 1 mise à jour ?", L"¿Instalar 1 actualización?", L"Instalar 1 atualização?", L"安装 1 个更新？", L"安裝 1 個更新？", L"更新 1 件をインストール？", L"1 güncelleme kurulsun mu?"},
+    {L"Install {0} updates?", L"{0} Updates installieren?", L"Installer {0} mises à jour ?", L"¿Instalar {0} actualizaciones?", L"Instalar {0} atualizações?", L"安装 {0} 个更新？", L"安裝 {0} 個更新？", L"更新 {0} 件をインストール？", L"{0} güncelleme kurulsun mu?"},
     {L"open apps may close", L"offene Apps schließen evtl.", L"des apps peuvent se fermer", L"puede cerrar apps", L"pode fechar apps", L"可能会关闭应用", L"可能會關閉應用程式", L"アプリが閉じる場合あり", L"açık uygulamalar kapanabilir"},
     {L"Apps {0}", L"Apps {0}", L"Apps {0}", L"Apps {0}", L"Apps {0}", L"应用 {0}", L"程式 {0}", L"アプリ {0}", L"Uyg. {0}"},
     {L"Checked {0}", L"Geprüft {0}", L"Vérifié à {0}", L"Revisado {0}", L"Verificado {0}", L"检查于 {0}", L"檢查於 {0}", L"{0} に確認", L"Denetlendi {0}"},
@@ -3043,6 +3038,7 @@ struct ActionUi {
     Tween e, turn;                         // grown in 0..1; the glyph's one turn as it appears
     bool on = false, asking = false;
     bool ultimate = false;                 // the arrow to Ultimate was used while Eco waits on Linux: the bar asks first
+    int install = 0;                       // the Updates tile was clicked: the bar asks before this many are installed
     std::wstring text, cur;
     ActionItem item;                       // the one showing
     std::vector<ActionItem> frames;        // the worst one, then the rest counted by type; the bar flips through them
@@ -3171,8 +3167,7 @@ struct MenuUi {
     BarPill health, power;
     // software updates: click once to be asked, again to start (see RefreshUpdates)
     BarPill upd;
-    bool updPress = false, updSure = false;
-    DispatcherTimer updSureTimer{nullptr};
+    bool updPress = false;
     // charge-limit slider (the health bar turns into it when "Limit" is clicked)
     bool batSlider = false, batDragging = false, batConfirm = false, limPress = false;
     int batSliderVal = 80, batPending = -1;           // pending: sent, until the helper reports it done
@@ -3443,7 +3438,7 @@ static void StepPill(bool isGpu, bool next) {
     if (isGpu) {
         // Ultimate, with the block for Linux's Eco still in place, leaves Linux without its display driver
         if (c == "mux ultimate" && g_dev.linuxEco) { AskUltimate(true); return; }
-        AskUltimate(false);
+        if (g_menu->action.ultimate) AskUltimate(false);
     }
     if (c == "open") {                               // can't be done from here: G-Helper can
         AllowSetForegroundWindow(ASFW_ANY);
@@ -5408,19 +5403,6 @@ static Controls::Border ConfirmButton(const wchar_t* text, std::function<void()>
 
 // ---- updates: how many wait; fills as they install (port of Plasma's Updates tile) ----
 // Apps are winget's and install from here; Windows' own are only counted, and a click opens Windows Update.
-static void SetUpdSure(bool on) {
-    auto& m = *g_menu;
-    if (m.updSureTimer) { m.updSureTimer.Stop(); m.updSureTimer = nullptr; }
-    m.updSure = on;
-    if (on) {                                          // the question goes away by itself
-        m.updSureTimer = DispatcherTimer();
-        m.updSureTimer.Interval(std::chrono::milliseconds(5000));
-        m.updSureTimer.Tick([](auto&&, auto&&) { if (g_menu && g_menu->updSureTimer) SetUpdSure(false); });
-        m.updSureTimer.Start();
-    }
-    RefreshUpdates();
-}
-
 // "0.48.0.3" -> "v0.48 build 3": the version moves only when Windows and Fedora match; builds count in between
 static std::wstring WidgetName(const std::wstring& v) {
     std::vector<std::wstring> n(1);
@@ -5447,7 +5429,6 @@ static void RefreshUpdates() {
     std::wstring wver = WidgetName(u[L"widget"].str()), wphase = u[L"widgetPhase"].str();
     const bool own = wphase == L"ready" || wphase == L"failed", ownBusy = WidgetBusy(wphase);
     const int all = apps + sys + (own ? 1 : 0);
-    if (run || ownBusy || (apps == 0 && !own)) g_menu->updSure = false;
     const wchar_t* icon = L"\xE896";                   // download
     std::wstring title, a, b, c;
     double fill = 0;
@@ -5484,10 +5465,6 @@ static void RefreshUpdates() {
         icon = L"\xE783";
         title = small ? (g_lang ? TrN(L"1 failure", L"{0} failures", failed) : TrF(L"{0} failed", failed)) : TrN(L"1 update failed", L"{0} updates failed", failed);
         a = Tr(L"Show log");
-    } else if (g_menu->updSure) {
-        title = apps == 0 ? std::wstring(small ? Tr(L"Update it?") : Tr(L"Update Orbit?")) : small ? TrF(L"Update {0}?", apps) : TrN(L"Update 1 app?", L"Update {0} apps?", apps);
-        a = Tr(L"Click again");
-        b = small ? std::wstring() : apps == 0 ? TrF(L"to {0}", wver) : std::wstring(Tr(L"open apps may close"));
     } else if (all > 0) {
         title = small && g_lang ? TrN(L"1 new", L"{0} new", all) : TrN(L"1 update", L"{0} updates", all);
         if (apps > 0) a = TrF(L"Apps {0}", apps);
@@ -5498,6 +5475,7 @@ static void RefreshUpdates() {
             else if (!small) c = L"Orbit";
         }
         if (b.empty() && !small && !at.empty()) b = TrF(L"Checked {0}", at);
+        if (g_menu->action.install && !small) { b = Tr(L"open apps may close"); c.clear(); }     // while the bar asks
     } else {
         bool cant = u[L"cant"].boolean(false);
         icon = cant || at.empty() ? L"\xE896" : L"\xE930";     // a tick in a circle
@@ -5509,7 +5487,7 @@ static void RefreshUpdates() {
     SetBarColor(p, cBalanced);
     SetBarFill(p, fill, true);
     SetBarCharge(p, run && !approve, fill, 100);
-    SetBarPulse(p, ownBusy || approve || check || g_menu->updSure);
+    SetBarPulse(p, ownBusy || approve || check);
     SetAnimText(p.title, title);
     SetBarDetails(p, a, b, c);
     SetBarInk(p, false);
@@ -5521,8 +5499,9 @@ static void UpdateWidget() {
     SendCommand("updates widget");
 }
 
+static void AskInstall(int apps);
+static void AskWidget();
 static void UpdatesTapped() {
-    auto& m = *g_menu;
     const JVal& u = g_w->updates;
     std::wstring phase = u[L"phase"].str();
     if (!g_connected || phase == L"run" || (phase == L"check" && u[L"asked"].boolean())) return;
@@ -5536,16 +5515,9 @@ static void UpdatesTapped() {
         SendCommand(what);
     };
     if (phase == L"failed") { open("updates log"); return; }
-    if (apps > 0) {
-        if (!m.updSure) { SetUpdSure(true); return; }
-        SetUpdSure(false);
-        AllowSetForegroundWindow(ASFW_ANY);
-        SendCommand("updates run");
-    } else if (own) {
-        if (!m.updSure) { SetUpdSure(true); return; }
-        SetUpdSure(false);
-        UpdateWidget();
-    } else if (sys > 0) open("updates system");
+    if (apps > 0) AskInstall(apps);                    // the actions bar asks: install them?
+    else if (own) AskWidget();
+    else if (sys > 0) open("updates system");
     else SendCommand("updates check");
 }
 
@@ -7263,6 +7235,10 @@ static std::vector<ActionItem> ActionItems() {
         std::wstring t = Tr(L"Switch anyway? Eco is still waiting on Linux. Start Linux once first, or its screen may come up wrong.");
         v.push_back({L"ultimate", t, t, L"pending reboot"});
     }
+    if (g_connected && g_menu && g_menu->action.install) {
+        int n = g_menu->action.install;
+        v.push_back({L"updrun", TrN(L"1 update", L"{0} updates", n), TrN(L"Install 1 update?", L"Install {0} updates?", n), L"app update"});
+    }
     if (!g_connected) {
         // the rest comes from the helper, so none of it is current
         v.push_back({L"helper", Tr(L"GPU Orbit Helper stopped"), Tr(L"Start it?"), L"helper error", true});
@@ -7310,7 +7286,7 @@ static bool WidgetBusy(const std::wstring& phase) { return phase == L"download" 
 static std::vector<ActionItem> ActionFrames() {
     // the widget's own update under way has the bar to itself; it only tells, there is nothing to click
     std::wstring wphase = g_w->updates[L"widgetPhase"].str(), wver = WidgetName(g_w->updates[L"widget"].str());
-    if (g_connected && WidgetBusy(wphase) && !(g_menu && g_menu->action.ultimate))
+    if (g_connected && WidgetBusy(wphase) && !(g_menu && (g_menu->action.ultimate || g_menu->action.install)))
         return {{L"widgetbusy", TrF(wphase == L"download" ? L"Downloading Orbit {0}" : wphase == L"compile" ? L"Compiling Orbit {0}" : wphase == L"approve" ? L"Approve Orbit {0}" : L"Updating Orbit to {0}", wver), L"", L"Orbit update"}};
     auto items = ActionItems();
     std::vector<ActionItem> v;
@@ -7331,10 +7307,11 @@ static std::vector<ActionItem> ActionFrames() {
 
 static bool IsReboot(const std::wstring& key) { return key == L"reboot" || key == L"updreboot" || key == L"linux"; }
 // the reboot glyph (0), the Updates tile's download icon, or the warning triangle
-static wchar_t MarkOf(const std::wstring& key) { return IsReboot(key) ? 0 : key == L"widget" || key == L"widgetbusy" ? 0xE896 : 0xE7BA; }
+static wchar_t MarkOf(const std::wstring& key) { return IsReboot(key) ? 0 : key == L"widget" || key == L"widgetbusy" || key == L"updrun" ? 0xE896 : 0xE7BA; }
 static void DoAction(const std::wstring& key) {
     if (IsReboot(key)) SendCommand(key == L"linux" ? "reboot linux" : "reboot");     // the helper reboots only when it knows a reason too
     else if (key == L"widget" || key == L"widgetfail") UpdateWidget();
+    else if (key == L"updrun") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("updates run"); }
     else if (key == L"updfail") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("updates log"); }
     else if (key == L"ghelper" || key == L"hardware" || key == L"settings") SendCommand("open");      // starts it if it isn't running
     else if (key == L"install") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("ghelper get"); }
@@ -7481,6 +7458,10 @@ static void RefreshAction() {
     if (!g_menu || !g_w) return;
     auto& m = *g_menu;
     auto& a = m.action;
+    if (a.install && (!g_connected || g_w->updates[L"phase"].str() == L"run" || (int)g_w->updates[L"apps"].num(0) != a.install)) {
+        a.install = 0;                                     // begun elsewhere, or not as many any more
+        RefreshUpdates();
+    }
     auto frames = ActionFrames();
     bool on = !frames.empty();
     if (on) {
@@ -7518,9 +7499,33 @@ static void AskUltimate(bool on) {
     RefreshAction();
     if (on && a.on && a.item.key == L"ultimate") SetAsking(true);
 }
+// the Updates tile, in the same way: how many apps to install, 0 to drop the question
+static void AskInstall(int apps) {
+    auto& a = g_menu->action;
+    if (a.install == apps) return;
+    if (a.ultimate) AskUltimate(false);
+    if (a.asking) SetAsking(false);
+    a.install = apps;
+    RefreshAction();
+    RefreshUpdates();
+    if (apps && a.on && a.item.key == L"updrun") SetAsking(true);
+}
+// a new version of the widget is in the bar already: turn it to that one and ask
+static void AskWidget() {
+    auto& a = g_menu->action;
+    if (a.asking) return;
+    for (auto& f : a.frames)
+        if (f.key == L"widget" || f.key == L"widgetfail") {
+            ActionItem item = f;                           // ShowFrame may change the list
+            ShowFrame(a, item);
+            SetAsking(true);
+            return;
+        }
+}
 // the bar's question is answered with no, or left
 static void EndAsking() {
     if (g_menu->action.ultimate) AskUltimate(false);
+    else if (g_menu->action.install) AskInstall(0);
     else SetAsking(false);
 }
 static void BuildAction(MenuUi& m) {
@@ -7698,7 +7703,7 @@ static void BuildAction(MenuUi& m) {
     button(true, [] {
         std::wstring key = g_menu->action.item.key;
         EndAsking();
-        if (key != L"widget" && key != L"widgetfail" && key != L"ultimate") CloseMenu();        // stays open to show how that one gets on
+        if (key != L"widget" && key != L"widgetfail" && key != L"ultimate" && key != L"updrun") CloseMenu();        // stays open to show how that one gets on
         DoAction(key);
     });
     a.root.Children().Append(a.ask);
@@ -8116,7 +8121,7 @@ static void OpenMenu() {
     m.editGlyph.Text(L"\xE70F");
     m.editGlyph.Foreground(Brush(cTextOff));
     AnimateColor(m.editBg, cTileOff, 1);
-    if (m.action.asking || m.action.ultimate) EndAsking();
+    if (m.action.asking || m.action.ultimate || m.action.install) EndAsking();
     m.action.hover = false;
     if (!m.action.frames.empty()) ShowFrame(m.action, m.action.frames[0]);      // the worst one first, every time
     if (m.tailTimer) { m.tailTimer.Stop(); m.tailTimer = nullptr; }
@@ -8159,8 +8164,6 @@ static void OpenMenu() {
         if (p->sweep) { p->sweep.StopAnimation(L"F"); p->sweep.InsertScalar(L"F", 0.0f); }
         if (p->chevInset) { p->chevInset.StopAnimation(L"RightInset"); p->chevInset.RightInset((float)p->W); }
     }
-    m.updSure = false;
-    if (m.updSureTimer) { m.updSureTimer.Stop(); m.updSureTimer = nullptr; }
     RefreshBattery();
     RefreshUpdates();
     m.health.sweepOpen = m.power.sweepOpen = m.upd.sweepOpen = false;
@@ -8241,7 +8244,6 @@ static void DestroyMenu() {
     StopMenuTick();
     try {
         if (g_menu->tailTimer) g_menu->tailTimer.Stop();
-        if (g_menu->updSureTimer) g_menu->updSureTimer.Stop();
         if (g_menu->set.copyTimer) g_menu->set.copyTimer.Stop();
         if (g_menu->action.flip) g_menu->action.flip.Stop();
         if (g_menu->action.markSb) g_menu->action.markSb.Stop();

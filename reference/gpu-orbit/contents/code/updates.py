@@ -22,6 +22,7 @@
                       first (Gaze face check, then the password), and the dnf wrapper takes snapper
                       pre/post snapshots.
   updates.py open     where dnf isn't the package manager: the system's own update window (Orbit installs only through dnf)
+  updates.py outside  whether that updater is working now, for the tile
   updates.py status   the progress file, or {"phase": "idle"}; plus "stuck": {"pid", "kver"} when a kernel
                       update has made no progress for 3 min while akmods' nested `dnf install` of the new
                       NVIDIA module waits for our dnf's rpm lock (a deadlock: it never clears by itself)
@@ -239,6 +240,39 @@ def updater():
         if shutil.which(c[0]):
             return c
     return None
+
+
+def outside():
+    """The system's own updater, where Orbit doesn't install: {"busy": it is working now, "stamp": when packages last changed,
+    "reboot": the system asks for one}. Reads only."""
+    m = manager()
+    busy = False
+    if m == "apt":
+        held = set()
+        try:
+            held = {l.split()[5].split(":")[-1] for l in open("/proc/locks") if len(l.split()) > 5 and "->" not in l}
+        except OSError:
+            pass
+        for f in ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock", "/var/cache/apt/archives/lock"):
+            try:
+                busy = busy or str(os.stat(f).st_ino) in held
+            except OSError:
+                pass
+    elif m == "pacman":
+        busy = os.path.exists("/var/lib/pacman/db.lck")
+    elif m == "zypper":
+        try:
+            busy = os.path.exists("/proc/" + (open("/run/zypp.pid").read().strip() or "none"))
+        except OSError:
+            pass
+    stamp = 0
+    for f in {"apt": ["/var/lib/dpkg/status"], "pacman": ["/var/lib/pacman/local"],
+              "zypper": ["/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/Packages.db", "/var/lib/rpm"]}.get(m, []):
+        try:
+            stamp = max(stamp, os.stat(f).st_mtime)
+        except OSError:
+            pass
+    return {"busy": busy, "stamp": stamp, "reboot": os.path.exists("/run/reboot-required")}
 
 
 def other_updates(m):
@@ -762,6 +796,8 @@ if __name__ == "__main__":
         c = updater()
         if c:
             subprocess.Popen(c, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif what == "outside":
+        print(json.dumps(outside()))
     elif what == "status":
         status()
     elif what == "widget":

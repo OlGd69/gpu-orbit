@@ -113,7 +113,8 @@ def state_line():
     pr = "1" if st["muxNext"] >= 0 else "0"
     gh = st["gh"] if s["gpu"] else ""
     mn = str(st["muxNext"]) if st["muxNext"] >= 0 else ""
-    fl = str(st["fnLock"]) if s["fnLock"] else ""
+    # as the real one: nothing until Fn Lock is pressed, then "on" or "off" and when
+    fl = f"{'on' if st['fnLock'] else 'off'} {st['fnAt']}" if s["fnLock"] and st.get("fnAt") else ""
     return "|".join(["", ds, "", "", prof, mux, "Hybrid", dd, pr, gh, "0", "3", "", mn, nv, "0", fl, "1", "1", "ok", ""])
 
 
@@ -199,6 +200,7 @@ def click(label):
             later(st, 3 if to == "eco" else 7, ["eco", 1 if to == "eco" else 0])
     elif label == "FN-Lock" and s["fnLock"]:
         st["fnLock"] ^= 1
+        st["fnAt"] = int(time.time() * 1000)
     else:
         save(st)
         return "no such entry"

@@ -13,7 +13,9 @@ static class Services
     /// <summary>A new install starts with less than one from before these switches, which keeps what it had.</summary>
     public static void Defaults(Store s)
     {
-        if (s.Fresh) s.KeyboardSync = Laptop.Keyboard is "rgb" or "none";      // zones and single keys: never tried on a real one
+        // before this version it started off on zones and single keys: on there means somebody switched it on
+        if (s.Fresh) s.KeyboardSync = Laptop.Keyboard is not ("white" or "firmware");
+        s.KeyboardAsked ??= !s.Fresh && s.KeyboardSync && Laptop.Keyboard is "zones" or "keys";
         s.AppUpdates ??= !s.Fresh;
         s.OrbitUpdates ??= true;                                               // only looks; installing takes a click
         s.LinuxSync ??= !s.Fresh;
@@ -112,11 +114,11 @@ static class Services
         t.Append("\r\n");
         Line("dGPU", $"{Yes(Laptop.HasDgpu)}{(DGpu.Name != "" ? ", " + DGpu.Name : "")}");
         Line("Eco / MUX", $"{Yes(e.HasEco)} / {Yes(e.HasMux)}, {(Laptop.LastRead == "" ? "not asked" : Laptop.LastRead)}");
-        Line("Keyboard", Laptop.Keyboard + (AuraHid.Found == "" ? "" : ", " + AuraHid.Found));
+        Line("Keyboard", Laptop.Keyboard + (AuraHid.Found == "" ? "" : ", " + AuraHid.Found) + (Laptop.LampKeyboard ? ", lamp array: " + (Lamps.Found == "" ? "not asked yet" : Lamps.Found) : ""));
         Line("Charge limits", ChargeLimit.Refused ? "refused by the firmware" : string.Join(" ", Laptop.Limits()));
         Line("Power meter", PackagePower.Source == "" ? "none" : PackagePower.Source);
         Line("Has worked", string.Join(" ", e.Store.Seen));
-        Line("Services", $"keyboard {Yes(e.Store.KeyboardSync)}, Orbit updates {Yes(e.Store.OrbitUpdates == true)}, app updates {Yes(e.Store.AppUpdates == true)}, Linux {Yes(DualBoot.Sharing(e.Store))}, queue Ultimate {Yes(e.CanQueue)}");
+        Line("Services", $"keyboard {Yes(e.Store.Lights)}, Orbit updates {Yes(e.Store.OrbitUpdates == true)}, app updates {Yes(e.Store.AppUpdates == true)}, Linux {Yes(DualBoot.Sharing(e.Store))}, queue Ultimate {Yes(e.CanQueue)}");
         t.Append("\r\n");
         Line("State", e.StateRecord().ToJsonString());
         if (battery.Latest is JsonObject b) Line("Battery", b.ToJsonString());

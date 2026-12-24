@@ -57,6 +57,10 @@ static class Laptop
         }
     }
     static readonly GhConfig gh = new();
+    /// <summary>Strix and SCAR from 2024 on: lit through a LampArray (G-Helper's IsLampArray, without the Zephyrus, which take the older packets).</summary>
+    public static readonly bool LampKeyboard = Is("G614", "G615", "G634", "G635", "G814", "G815", "G834", "G835");
+    /// <summary>Key animations nobody has tried on a real keyboard yet. Off until they are switched on.</summary>
+    public static bool LightsUntried => Keyboard is "zones" or "keys" || LampKeyboard;
     /// <summary>Whether its colours can be animated at all.</summary>
     public static bool Animates => Keyboard is "rgb" or "zones" or "keys";
     static bool found;

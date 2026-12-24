@@ -121,6 +121,9 @@ sealed class Store
     static readonly string file = Path.Combine(Log.Dir, "state.json");
 
     public bool KeyboardSync { get; set; } = true;
+    /// <summary>Somebody has used that switch, so it counts on a keyboard nobody has tried too (Laptop.LightsUntried). null: from before this.</summary>
+    public bool? KeyboardAsked { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool Lights => KeyboardSync && (KeyboardAsked == true || !Laptop.LightsUntried);
     public bool DgpuKeyboard { get; set; } = true;
     /// <summary>Mode queued for the next boot when we last ran ("" none), like Plasma's lastPending.</summary>
     public string LastPending { get; set; } = "";

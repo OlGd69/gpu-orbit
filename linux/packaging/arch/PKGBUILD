@@ -6,7 +6,7 @@ pkgdesc="GPU mode, power profile and battery for ASUS laptops, in the panel"
 arch=('any')
 url="https://github.com/OlGd69/gpu-orbit"
 license=('GPL-3.0-only' 'OFL-1.1' 'Apache-2.0')
-depends=('python' 'pyside6' 'qt6-5compat' 'qt6-declarative' 'xcb-util-cursor' 'glib2' 'systemd')
+depends=('python' 'pyside6' 'qt6-5compat' 'qt6-declarative' 'xcb-util-cursor' 'glib2' 'systemd' 'polkit')
 optdepends=('ntfs-3g: dual boot over the Windows partition'
             'asusctl: changing modes without G-Helper')
 install=gpu-orbit.install

@@ -277,6 +277,7 @@ PlasmoidItem {
                 return
             }
             if (source.indexOf(" status") >= 0) root.updStatus(j)
+            else if (source.indexOf(" outside") >= 0) root.updOutside(j)
             else if (j && j.checked !== undefined) {
                 // a click's "Checking" stays up long enough to read (and pulse) even when dnf answers at once
                 const left = 1600 - (Date.now() - root.updCheckAt)
@@ -284,6 +285,10 @@ PlasmoidItem {
                 j.held = j.held || []; j.erase = j.erase || []
                 root.updates = j
                 console.warn("GPU Orbit: updates " + data["stdout"].trim())
+                if (root.updOutDone) {
+                    root.updOutDone = false
+                    if (j.system < root.updOutFrom && !(j.error || []).length) root.play({ kind: "updated" })
+                }
             }
         }
     }
@@ -325,7 +330,34 @@ PlasmoidItem {
         updCheckAt = Date.now()
         updExec.connectSource("python3 '" + codePath("updates.py") + "' check" + (force ? " refresh" : "") + " # " + Date.now())
     }
-    function openUpdater() { launcher.connectSource("python3 '" + codePath("updates.py") + "' open # " + Date.now()) }
+    // Where the system's own updater installs (not dnf): once Orbit has opened it, the tile follows it (updates.py outside),
+    // for two hours at most: "Updating" while it works, and a new count each time it has changed something
+    property bool updOutBusy: false
+    property bool updOutDone: false               // it has finished: the count under way says whether it installed anything
+    property int updOutFrom: 0
+    property real updOutStamp: -1
+    property real updOutSince: 0
+    function openUpdater() {
+        launcher.connectSource("python3 '" + codePath("updates.py") + "' open # " + Date.now())
+        updOutStamp = -1; updOutSince = Date.now(); updOutFrom = updates.system
+    }
+    Timer { interval: 2000; repeat: true; running: root.updOutSince > 0; triggeredOnStart: true
+            onTriggered: updExec.connectSource("python3 '" + root.codePath("updates.py") + "' outside # " + Date.now()) }
+    function updOutside(j) {
+        if (updOutSince === 0) return
+        if (updOutStamp < 0) updOutStamp = j.stamp
+        if (j.busy) {
+            if (!updOutBusy) { updOutBusy = true; play({ kind: "updating" }) }
+            return
+        }
+        // quiet, and nothing changed for 6 s (it works in several goes)
+        if (j.stamp !== updOutStamp && Date.now() / 1000 - j.stamp > 6 && !updChecking) {
+            updOutStamp = j.stamp; updOutBusy = false; updOutDone = true
+            if (j.reboot) updReboot = true
+            checkUpdates()
+        } else if (j.stamp === updOutStamp) updOutBusy = false
+        if (Date.now() - updOutSince > 2 * 3600000) updOutSince = 0
+    }
     function openUpdateDetails() { launcher.connectSource("setsid -f xdg-open \"$HOME/.cache/gpu-orbit/updates-check.txt\" >/dev/null 2>&1 # " + Date.now()) }
     // on their own only with "App updates" on (the settings card); a click on the tile still checks
     readonly property bool appUpdates: !device.prefs || device.prefs.appUpdates !== false
@@ -605,13 +637,15 @@ PlasmoidItem {
         if (!tok || tok === fnLockToken) return
         const first = fnLockToken === ""
         fnLockToken = tok
-        fnLockSet(tok.split(" ")[0] === "on" ? 1 : 0, !first && ready)
+        // the first one since login: an old one at start is only noted, one just pressed plays
+        const fresh = first && Math.abs(Date.now() - Number(tok.split(" ")[1] || 0)) < 5000
+        fnLockSet(tok.split(" ")[0] === "on" ? 1 : 0, (!first || fresh) && ready, fresh)
     }
-    function fnLockSet(on, animate) {
+    function fnLockSet(on, animate, sure) {
         if (on === fnLockOn) return
         const was = fnLockOn
         fnLockOn = on
-        if (animate && was >= 0) play({ kind: "fnlock", on: on === 1 })
+        if (animate && (was >= 0 || sure)) play({ kind: "fnlock", on: on === 1 })
     }
     // Slow USB-C charger: once per plug-in, when the rating has held for ~6 s (3 readings), the widget
     // scrolls "Slow charging" (Slow / Weak) or "Not charging" (draining while plugged in) in amber.
@@ -833,6 +867,12 @@ PlasmoidItem {
     //                   write (Ultimate then Standard/Eco, or the reverse): "Reboot; <what boots> queued"
     signal anim(var job)
     signal snapLabel()                  // drop the queue and show the current state
+    // What the label says for the moment ("Fn Lk", "Switching"...), for a bar that draws its own label (GNOME's button); "" = the mode
+    property var barSay: ({ text: "", color: "", mark: "" })
+    function saySoon(text, color, mark) {
+        const plain = tr(text).replace(/<[^>]*>/g, "")
+        if (barSay.text !== plain || barSay.mark !== (mark || "")) barSay = { text: plain, color: String(color), mark: mark || "" }
+    }
     function play(job) { job.fin = restName(); job.finColor = restColor(); anim(job) }
     // a laptop without a dGPU (laptop.py): the widget names the power profile instead of a GPU mode, in its colour
     readonly property bool noDgpu: !!device && device.dgpu === 0
@@ -842,7 +882,10 @@ PlasmoidItem {
                                        && dual.windows !== undefined && dual.windows !== "installed"
     function restName() { return noDgpu ? profileName(profile) : modeName(mode) }
     function restColor() { return noDgpu ? profileColor(profile) : modeColor(mode) }
-    onNoDgpuChanged: snapLabel()
+    // for a bar that draws its own label: the profile and its colour where there is no graphics card, else ""
+    readonly property string barRest: noDgpu ? tr(profileName(profile)) : ""
+    readonly property string barRestColor: noDgpu ? String(profileColor(profile)) : ""
+    onNoDgpuChanged: { snapLabel(); if (noDgpu && lastRaw) handle(lastRaw) }
 
     // ---- changes requested from the pop-up menu ----
     // The menu shows the target at once ("Switching…") until the hardware gets there; if it doesn't
@@ -993,7 +1036,10 @@ PlasmoidItem {
         let live = haveFw ? (muxCur === "0" ? "ultimate" : ((dgpuOff || nvGone) ? "eco" : "hybrid")) : gfx
         if (!nvGone) rescanTries = 0                       // card is back (or never left): re-arm
         flag("gpumode", !live && !noDgpu, { type: "gpumode", text: "Can't read the GPU mode", ask: "Open G-Helper?", run: () => root.openHelper() })
-        if (!live) return
+        if (!live) {
+            if (noDgpu && !ready) { ready = true; snapLabel(); kbd("release") }      // no graphics card, so no mode to wait for
+            return
+        }
 
         const now = Date.now()
         if (ready && mode === "eco" && live === "hybrid") ecoLeftAt = now
@@ -1547,6 +1593,7 @@ PlasmoidItem {
             jobs = q
             waitingQueueJobs = q.filter(j => j.kind === "queue" || j.kind === "blocked").length
             busy = true
+            if (!switchWaiting) root.saySoon("", "")
             if (job.kbd) root.kbd(job.kbd)
             if (job.kind === "authwait") {
                 // polkit asking (face, fingerprint or key, then the password): "Verifying" pulses until it lets dnf in
@@ -1555,6 +1602,7 @@ PlasmoidItem {
                 waitKind = 2
                 burntBusy = true
                 midText = "Verifying"; midColor = root.cEco
+                root.saySoon(midText, midColor)
                 seqWaitIn.start()
             } else if (job.kind === "updating" && switchWaiting && waitKind === 2) {
                 switchWaiting = false
@@ -1572,12 +1620,14 @@ PlasmoidItem {
                 waitKind = gpu ? 0 : 1
                 burntBusy = true
                 midText = "Switching"; midColor = root.cBurnt
+                root.saySoon(midText, midColor)
                 seqWaitIn.start()
                 if (gpu) spinAnim.restart()
             } else if (job.kind === "live" && switchWaiting) {
                 // landed while "Switching" was up: one more pulse, then the new mode (no second spin)
                 switchWaiting = false
                 finText = root.modeName(job.to); finColor = root.modeColor(job.to)
+                root.saySoon("", "")
                 seqWaitLand.start()
             } else if (job.kind === "charger") {
                 switchWaiting = false
@@ -1587,6 +1637,7 @@ PlasmoidItem {
             } else if (job.kind === "fnlock") {
                 startMark(2, job.on ? 1 : 0, 220, 460, 460)    // the padlock comes in as "Fn Lk" rises
                 runFull("Fn Lk", root.cEco, job.fin, job.finColor, false, 1)
+                root.saySoon("Fn Lk", root.cEco, job.on ? "lock" : "unlock")
             } else if (job.kind === "limit") {
                 switchWaiting = false
                 if (job.once) {
@@ -1627,7 +1678,7 @@ PlasmoidItem {
                 busy = false; pump()
             }
         }
-        function done() { busy = false; pump() }
+        function done() { busy = false; root.saySoon("", ""); pump() }
         // "Switching" is up: finish when the change's own job is next, pulse while it's still on its way,
         // or go back to the running mode if the request was dropped
         function continueWait() {
@@ -1637,6 +1688,7 @@ PlasmoidItem {
             if (still && c.ds > 0) { seqWaitPulse.start(); return }
             switchWaiting = false
             finText = root.restName(); finColor = root.restColor()
+            root.saySoon("", "")
             seqWaitBack.start()
         }
         function mqSpan(t, col) { return "<font color='" + col + "'>" + root.tr(t) + "</font>" }
@@ -1650,6 +1702,7 @@ PlasmoidItem {
             mqAfter = after || null
             mqHold = true                       // every glyph leaves the slot while the label goes out
             mqText.text = html
+            root.saySoon(html, (html.match(/color='([^']*)'/) || ["", root.cBurnt])[1])
             mqDur = Math.round((mq.width + mqText.implicitWidth) / mqSpeed * 1000)
             finText = fin; finColor = finCol
             seqMarquee.start()
@@ -1661,6 +1714,7 @@ PlasmoidItem {
         function snap() {
             jobs = []; waitingQueueJobs = 0; busy = false
             stopAll()
+            root.saySoon("", "")
             label.en = root.restName()
             label.color = root.restColor()
             label.opacity = 1
@@ -1671,6 +1725,7 @@ PlasmoidItem {
             pulseCount = pulses === undefined ? 2 : pulses
             midText = mt; midColor = mc; finText = ft; finColor = fc
             burntBusy = burnt
+            root.saySoon(mt, mc)
             seqFull.start()
         }
 

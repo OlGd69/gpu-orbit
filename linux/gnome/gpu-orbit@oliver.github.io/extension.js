@@ -40,6 +40,8 @@ class Orbit extends PanelMenu.Button {
         this._area.connect('repaint', a => this._paint(a));
         this._label = new St.Label({text: '', style_class: 'gpu-orbit-label', y_align: Clutter.ActorAlign.CENTER});
         box.add_child(this._area);
+        this._mark = new St.Icon({icon_size: 14, visible: false, y_align: Clutter.ActorAlign.CENTER, style_class: 'gpu-orbit-mark'});
+        box.add_child(this._mark);
         box.add_child(this._label);
         this.add_child(box);
         // what is drawn, eased towards the state over 1.3 s (ring) and 1.2 s (core), as on the widget
@@ -84,16 +86,30 @@ class Orbit extends PanelMenu.Button {
         this._state = s;
         this._move(s.place);
         this.opacity = s.ok ? 255 : 128;
-        if (this._label.text !== s.name) {
-            this._label.ease({opacity: 0, duration: 220, mode: Clutter.AnimationMode.EASE_IN_CUBIC,
-                onComplete: () => {
-                    this._label.text = s.name;
-                    this._label.ease({opacity: 255, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
-                }});
-        }
+        // the mode, or what the widget says for the moment ("Fn Lk" with a padlock, "Switching", "Updated")
         const font = String(s.font || '').replace(/['";\\{}]/g, '');
-        this._label.set_style(`color: rgb(${MODE[s.mode] ? MODE[s.mode].map(v => Math.round(v * 255)).join(',') : '245,211,97'});`
-            + (font ? ` font-family: '${font}';` : '') + (s.weight > 0 ? ` font-weight: ${s.weight | 0};` : ''));
+        const own = s.say ? s.sayColor : s.color;
+        const color = /^#[0-9a-f]{6,8}$/i.test(own || '') ? '#' + own.slice(-6)
+            : `rgb(${MODE[s.mode] ? MODE[s.mode].map(v => Math.round(v * 255)).join(',') : '245,211,97'})`;
+        const style = `color: ${color};` + (font ? ` font-family: '${font}';` : '') + (s.weight > 0 ? ` font-weight: ${s.weight | 0};` : '');
+        const text = s.say || s.name, mark = s.say ? s.mark || '' : '', want = text + '|' + mark;
+        const put = () => {
+            this._label.text = text;
+            this._label.set_style(style);
+            this._mark.set_style(`color: ${color};`);
+            this._mark.visible = mark !== '';
+            if (mark) this._mark.icon_name = mark === 'lock' ? 'changes-prevent-symbolic' : 'changes-allow-symbolic';
+        };
+        if (this._want !== want) {
+            this._want = want;
+            this._put = put;
+            for (const a of [this._mark, this._label]) a.ease({opacity: 0, duration: 220, mode: Clutter.AnimationMode.EASE_IN_CUBIC,
+                onComplete: () => {
+                    if (a === this._label) this._put();
+                    a.ease({opacity: 255, duration: 240, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+                }});
+        } else if (this._label.text === text) put();
+        else this._put = put;
         const p = Math.max(0, Math.min(2, s.profile | 0));
         this._from = {...this._now};
         this._to = {fill: p + 1, ring: PROFILE[p], core: MODE[s.mode] || MODE.hybrid, gi: GI[s.mode] ?? 1,

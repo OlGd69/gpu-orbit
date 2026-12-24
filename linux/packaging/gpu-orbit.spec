@@ -16,6 +16,7 @@ Requires:       python3
 Requires:       python3-pyside6
 Requires:       glib2
 Requires:       systemd
+Requires:       /usr/bin/pkexec
 Recommends:     ntfs-3g
 Recommends:     kf6-kpackage
 # outside Plasma (orbit-panel, the tray route) the widget's QML needs this; Plasma brings it itself

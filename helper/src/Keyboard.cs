@@ -12,7 +12,7 @@ namespace GpuOrbit;
 /// A newer command takes over from the colour currently on the keys. HID is only written during an
 /// animation; at the end G-Helper's own lighting (mode, colours, speed, brightness) is put back.
 /// A keyboard with a colour per key gets travelling versions of them (PerKey.cs); one that has a single fixed colour, or
-/// takes its colour from the firmware, gets none.
+/// takes its colour from the firmware, gets none. The 2024 and later Strix and SCAR get every colour through their LampArray (Lamps.cs).
 /// </summary>
 sealed class Keyboard
 {
@@ -23,6 +23,7 @@ sealed class Keyboard
     readonly Store store;
     readonly Func<GhConfig> config;
     readonly AuraHid hid = new();
+    Lamps? lamps;                 // the keyboard's LampArray, on the models that need it
     readonly object gate = new();
     CancellationTokenSource? cts;
     Task running = Task.CompletedTask;
@@ -39,7 +40,7 @@ sealed class Keyboard
     public void Run(string cmdLine)
     {
         Log.Info((Sim.On ? "kbd, simulated: " : "kbd: ") + cmdLine);
-        if (!Laptop.Animates || (Sim.On && Laptop.Keyboard != "keys")) return;      // simulated, per key: played to nobody (tests)
+        if (!Laptop.Animates || (Sim.On && Laptop.Keyboard != "keys" && Lamps.Stand == null)) return;      // simulated, per key: played to nobody (tests)
         lock (gate)
         {
             cts?.Cancel();
@@ -59,7 +60,8 @@ sealed class Keyboard
     public void Stop()
     {
         lock (gate) cts?.Cancel();
-        try { running.Wait(1000); } catch { }
+        try { if (running.Wait(1000) && lamps?.Held == true && saved != null) Restore(); } catch { }      // the firmware wouldn't take them back itself
+        lamps?.Dispose();
         hid.Dispose();
     }
 
@@ -74,6 +76,11 @@ sealed class Keyboard
 
         if (cmd == "wake") return;
         if (!Sim.On && !hid.Open()) { Log.Warn("kbd: keyboard HID not available"); return; }
+        if (saved == null && Laptop.LampKeyboard && (lamps == null || lamps.Broken))
+        {
+            lamps?.Dispose();
+            lamps = Lamps.Open(hid);
+        }
         if (Laptop.Keyboard == "keys") { Waves(cmd, arg, p.Length > 3 ? Rgb(p[3]) : null, ct); return; }
 
         bool interrupted = saved != null;   // a previous animation was cut short mid-fade
@@ -107,22 +114,31 @@ sealed class Keyboard
 
     // ---------------- a colour per key ----------------
 
-    readonly (double r, double g, double b)[] deck = new (double, double, double)[PerKey.Count];      // what is on the keys now
+    (double r, double g, double b)[] deck = new (double, double, double)[PerKey.Count];      // what is on the keys now
+
+    /// <summary>What G-Helper has on the keys, or on the lamps: a colour for each, its gradient, or one colour. Black while the backlight is off.</summary>
+    (double r, double g, double b)[] RestDeck(Saved s)
+    {
+        var at = lamps?.At ?? PerKey.At;
+        var own = s.Mode == PerKey.Custom ? config().KeyColors(at.Length) : null;
+        var rest = new (double r, double g, double b)[at.Length];
+        for (int k = 0; k < rest.Length; k++)
+            rest[k] = s.Bright == 0 ? default : own != null ? Rgb(own[k]) : s.Mode != Gradient ? Dbl(s.C1)
+                : lamps != null ? Between(s, Math.Clamp(lamps.Across[k], 0, 1)) : at[k] is { } p ? Between(s, Math.Min(3, (int)(p.x * 4)) / 3.0) : Dbl(s.C1);
+        return rest;
+    }
 
     void Waves(string cmd, (double, double, double)? colour, (double, double, double)? mode, CancellationToken ct)
     {
         bool interrupted = saved != null;
         if (cmd == "release" && !interrupted) return;
-        if (PerKey.For(cmd, colour, mode) is not { } wave) return;
+        if (PerKey.For(cmd, colour, mode, lamps?.At) is not { } wave) return;
         if (Capture(interrupted) is not { } s) return;
-        var rest = new (double r, double g, double b)[PerKey.Count];
-        var own = s.Mode == PerKey.Custom ? config().KeyColors(PerKey.Count) : null;
-        for (int k = 0; k < rest.Length; k++)
-            rest[k] = s.Bright == 0 ? default : own != null ? Rgb(own[k])
-                : s.Mode == Gradient && PerKey.At[k] is { } at ? Between(s, Math.Min(3, (int)(at.x * 4)) / 3.0) : Dbl(s.C1);
-        if (!interrupted) rest.CopyTo(deck, 0);
+        var rest = RestDeck(s);
+        if (!interrupted || deck.Length != rest.Length) deck = ((double r, double g, double b)[])rest.Clone();
         var start = ((double r, double g, double b)[])deck.Clone();
         hid.Forget();                                       // somebody else may have written since
+        lamps?.Forget();
         var sw = Stopwatch.StartNew();
         int frames = 0;
         timeBeginPeriod(1);
@@ -133,7 +149,8 @@ sealed class Keyboard
                 if (ct.IsCancellationRequested) return;     // the newer command starts from the deck as it is
                 t = sw.Elapsed.TotalSeconds;
                 PerKey.Frame(wave, t, start, rest, deck);
-                hid.DirectKeys(Array.ConvertAll(deck, Bytes));
+                if (lamps != null) lamps.Send(Array.ConvertAll(deck, Bytes));
+                else hid.DirectKeys(Array.ConvertAll(deck, Bytes));
                 FrameWait(PerKey.FrameMs);
             }
         }
@@ -154,13 +171,20 @@ sealed class Keyboard
             Log.Warn($"kbd: G-Helper lighting mode {s.Mode} is a software effect; G-Helper will re-take the keys after the animation");
         saved = s;
         Log.Info($"kbd: saved lighting mode={s.Mode} colour={Hex(s.C1)} speed={s.Speed} brightness={s.Bright}");
+        if (lamps != null)
+        {
+            lamps.Take(Lamps.Power(cfg, ac));
+            lamps.Send(Array.ConvertAll(RestDeck(s), Bytes));       // as they were, before anything moves
+            last = (1, 2, 3);
+        }
         // No 5D BC 01 "direct init": it blanks the keys for ~50 ms (a visible blink). The controller takes
         // direct colour packets without it. G-Helper only sends it when the backlight is switched on.
         if (Environment.GetEnvironmentVariable("GPU_ORBIT_DIRECT_INIT") == "1" && !hid.DirectInit())
             Log.Warn("kbd: direct-colour init failed");
         if (s.Bright == 0)
         {
-            if (Laptop.Keyboard == "keys") { hid.Forget(); hid.DirectKeys(new (byte, byte, byte)[PerKey.Count]); }
+            if (lamps != null) { }          // black already
+            else if (Laptop.Keyboard == "keys") { hid.Forget(); hid.DirectKeys(new (byte, byte, byte)[PerKey.Count]); }
             else Direct((0, 0, 0));         // black first, so switching on shows nothing
             hid.Brightness(3);
             brightRaised = true;
@@ -192,13 +216,16 @@ sealed class Keyboard
         {
             // keys are black: switch the backlight off first, then the mode, so nothing flashes
             hid.Brightness(0);
+            if (s.Mode < 20) lamps?.Give();
             if (s.Mode < 20) hid.HardwareMode((byte)s.Mode, s.C1, s.C2, s.Speed);
             Log.Info("kbd: restored (backlight off)");
         }
         else
         {
+            if (s.Mode < 20) lamps?.Give();
             if (s.Mode < 20) hid.HardwareMode((byte)s.Mode, s.C1, s.C2, s.Speed);
-            RestoreZones(s);
+            if (lamps == null) RestoreZones(s);
+            else if (s.Mode is Gradient or PerKey.Custom) lamps.Send(Array.ConvertAll(RestDeck(s), Bytes));     // G-Helper holds the lamps for these too
             if (brightRaised) hid.Brightness(s.Bright);
             Log.Info($"kbd: restored mode {s.Mode} {Hex(s.C1)}");
         }
@@ -337,7 +364,8 @@ sealed class Keyboard
         if (bytes == last) return;
         last = bytes;
         long t0 = Stopwatch.GetTimestamp();
-        if (Laptop.Keyboard == "zones") hid.DirectZones(bytes.Item1, bytes.Item2, bytes.Item3);
+        if (lamps != null) lamps.Fill(bytes);
+        else if (Laptop.Keyboard == "zones") hid.DirectZones(bytes.Item1, bytes.Item2, bytes.Item3);
         else hid.Direct(bytes.Item1, bytes.Item2, bytes.Item3);
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         if (timingClock.IsRunning && timings.Count < 400) timings.Add((timingClock.Elapsed.TotalMilliseconds, ms));

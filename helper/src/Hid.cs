@@ -15,7 +15,7 @@ sealed class AuraHid : IDisposable
     const ushort Vid = 0x0B05;
     // G-Helper's list; the G14's is 19b6. The Flow Z13's keyboard cover (1a30) goes before its tablet part.
     static readonly string[] pids = "1a30 19b6 1854 1869 1866 1822 1837 184a 183d 8502 1807 17e0 1abe 1b4c 1b6e 1b2c 8854 1ce7 1ce6 1bf2 1bf3 1cd7 1cd8 4b42".Split(' ');
-    static string PidOf(string path) => System.Text.RegularExpressions.Regex.Match(path, @"pid_([0-9a-f]{4})", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant();
+    internal static string PidOf(string path) => System.Text.RegularExpressions.Regex.Match(path, @"pid_([0-9a-f]{4})", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value.ToLowerInvariant();
 
     /// <summary>The keyboard's product id, for diagnostics.</summary>
     public static string Found { get; private set; } = "";
@@ -43,25 +43,34 @@ sealed class AuraHid : IDisposable
         lock (gate)
         {
             if (aura != null) return true;
-            foreach (var path in EnumPaths())
+            foreach (var (h, path, ids, feature, output) in Collections())
             {
-                var h = CreateFileW(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                if (h.IsInvalid) { h.Dispose(); continue; }
-                if (!HidD_GetPreparsedData(h, out IntPtr pp)) { h.Dispose(); continue; }
-                try
-                {
-                    if (HidP_GetCaps(pp, out HIDP_CAPS caps) != HIDP_STATUS_SUCCESS || caps.FeatureReportByteLength == 0)
-                    { h.Dispose(); continue; }
-                    var ids = FeatureReportIds(pp, caps);
-                    var d = new Dev { H = h, Path = path, FeatureLen = caps.FeatureReportByteLength, OutputLen = caps.OutputReportByteLength };
-                    if (aura == null && ids.Contains(0x5D)) { aura = d; Found = PidOf(path); Log.Info($"aura HID: {path} feat={d.FeatureLen} out={d.OutputLen}"); }
-                    else if (input == null && ids.Contains(0x5A)) { input = d; Log.Info($"aura input HID: {path} feat={d.FeatureLen}"); }
-                    else h.Dispose();
-                }
-                finally { HidD_FreePreparsedData(pp); }
+                var d = new Dev { H = h, Path = path, FeatureLen = feature, OutputLen = output };
+                if (aura == null && ids.Contains(0x5D)) { aura = d; Found = PidOf(path); Log.Info($"aura HID: {path} feat={d.FeatureLen} out={d.OutputLen}"); }
+                else if (input == null && ids.Contains(0x5A)) { input = d; Log.Info($"aura input HID: {path} feat={d.FeatureLen}"); }
+                else h.Dispose();
             }
             if (aura == null) Log.Warn("aura HID: no collection with feature report 0x5D");
             return aura != null;
+        }
+    }
+
+    /// <summary>Every HID collection of the keyboard that has feature reports, opened: close what isn't kept.</summary>
+    internal static IEnumerable<(SafeFileHandle h, string path, HashSet<byte> ids, int feature, int output)> Collections()
+    {
+        foreach (var path in EnumPaths())
+        {
+            var h = CreateFileW(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (h.IsInvalid || !HidD_GetPreparsedData(h, out IntPtr pp)) { h.Dispose(); continue; }
+            HIDP_CAPS caps;
+            HashSet<byte> ids;
+            try
+            {
+                if (HidP_GetCaps(pp, out caps) != HIDP_STATUS_SUCCESS || caps.FeatureReportByteLength == 0) { h.Dispose(); continue; }
+                ids = FeatureReportIds(pp, caps);
+            }
+            finally { HidD_FreePreparsedData(pp); }
+            yield return (h, path, ids, caps.FeatureReportByteLength, caps.OutputReportByteLength);
         }
     }
 
@@ -87,7 +96,7 @@ sealed class AuraHid : IDisposable
 
     bool Feature(Dev? d, byte[] payload)
     {
-        if (d == null) return false;
+        if (d == null) { Tap?.Invoke(payload); return Tap != null; }
         var buf = new byte[Math.Max(d.FeatureLen, payload.Length)];
         payload.CopyTo(buf, 0);
         if (HidD_SetFeature(d.H, buf, buf.Length)) return true;
@@ -99,7 +108,7 @@ sealed class AuraHid : IDisposable
     bool Output(byte[] payload)
     {
         var d = aura;
-        if (d == null) return false;
+        if (d == null) return Feature(d, payload);
         if (d.OutputLen > 0)
         {
             var buf = new byte[Math.Max(d.OutputLen, payload.Length)];
@@ -108,6 +117,9 @@ sealed class AuraHid : IDisposable
         }
         return Feature(d, payload);
     }
+
+    /// <summary>Any packet as it is: a feature report, or an output one.</summary>
+    public bool Send(byte[] payload, bool output = false) { lock (gate) return output ? Output(payload) : Feature(aura, payload); }
 
     public bool DirectInit() { lock (gate) { var ok = Feature(aura, new byte[] { 0x5D, 0xBC, 0x01 }); Thread.Sleep(50); return ok; } }
 
@@ -255,7 +267,7 @@ sealed class AuraHid : IDisposable
     [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr pp, out HIDP_CAPS caps);
     [DllImport("hid.dll")] static extern int HidP_GetValueCaps(int type, [Out] HIDP_VALUE_CAPS[] caps, ref ushort len, IntPtr pp);
     [DllImport("hid.dll")] static extern int HidP_GetButtonCaps(int type, [Out] HIDP_BUTTON_CAPS[] caps, ref ushort len, IntPtr pp);
-    [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_SetFeature(SafeFileHandle h, byte[] buf, int len);
+    [DllImport("hid.dll", SetLastError = true)] internal static extern bool HidD_SetFeature(SafeFileHandle h, byte[] buf, int len);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
     [DllImport("kernel32.dll", SetLastError = true)]

@@ -821,6 +821,13 @@ PlasmaCore.Dialog {
             return
         }
         updBar.value = 0; updBar.charging = false
+        if (orbit.updOutBusy) {               // the system's own updater at work: it keeps its progress to itself
+            updBar.icon = "downloading"
+            updBar.title = "Updating"
+            updBar.pulsing = true
+            updBar.setDetails((small ? "Sys " : "System ") + u.system, "", "")
+            return
+        }
         if (orbit.updChecking && orbit.updClickCheck) {
             // the fill follows the check (repositories loaded, then the quick parts); without the
             // helper's progress it just pulses as before

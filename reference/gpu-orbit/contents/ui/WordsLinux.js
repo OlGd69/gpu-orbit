@@ -114,7 +114,5 @@ var words = {
 "At the bottom": ["Ganz unten", "En bas", "Abajo", "Embaixo", "最下方", "最下方", "下端", "En altta"],
 "Checks {0} every hour": ["Prüft stündlich {0}", "Vérifie {0} toutes les heures", "Comprueba {0} cada hora", "Verifica {0} a cada hora", "每小时检查 {0}", "每小時檢查 {0}", "{0} を 1 時間ごとに確認", "{0} her saat denetlenir"],
 "No updates yet": ["Noch keine Updates", "Pas encore de mises à jour", "Aún no hay actualizaciones", "Ainda sem atualizações", "暂无更新", "尚無更新", "更新はまだありません", "Henüz güncelleme yok"],
-"Install {0} updates?": ["{0} Updates installieren?", "Installer {0} mises à jour ?", "¿Instalar {0} actualizaciones?", "Instalar {0} atualizações?", "安装 {0} 个更新？", "安裝 {0} 個更新？", "更新 {0} 件をインストール？", "{0} güncelleme kurulsun mu?"],
-"Install 1 update?": ["1 Update installieren?", "Installer 1 mise à jour ?", "¿Instalar 1 actualización?", "Instalar 1 atualização?", "安装 1 个更新？", "安裝 1 個更新？", "更新 1 件をインストール？", "1 güncelleme kurulsun mu?"],
 "Linux": ["Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux"]
 };

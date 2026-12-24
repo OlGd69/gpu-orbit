@@ -50,11 +50,13 @@ def toggle(src="Fn+Esc"):
     r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "ghmenu.py"), "click", "0", "FN-Lock"],
                        capture_output=True, text=True, timeout=10)
     print(src + ":", (r.stdout or r.stderr).strip(), flush=True)
-    # the widget plays "Fn Lk" with a padlock when this file changes (helper.py reads it)
-    for _ in range(6):
-        time.sleep(0.15)
+    # the widget plays "Fn Lk" with a padlock when this file changes (helper.py reads it). G-Helper's menu can still show
+    # the old state for a moment
+    was = (r.stdout.split(" was ") + [""])[1].strip()
+    for i in range(12):
+        time.sleep(0.1)
         st = menu_state()
-        if st:
+        if st and (st != was or i == 11):
             os.makedirs(os.path.dirname(STATE), exist_ok=True)
             tmp = STATE + ".tmp"
             with open(tmp, "w") as f:
@@ -64,7 +66,8 @@ def toggle(src="Fn+Esc"):
             return
 
 
-def main():
+def main(told=lambda: None):
+    """told: called after each toggle (the helper reads the state at once)."""
     last = 0.0
     while True:
         node = find_node()
@@ -92,6 +95,7 @@ def main():
                     last = time.time()
                     try:
                         toggle()
+                        told()
                     except Exception as e:  # never die on a G-Helper hiccup
                         print("toggle failed:", e, flush=True)
         except OSError as e:

@@ -115,7 +115,7 @@ installs it and Orbit uses it for the keyboard and charge limit. Debian and Ubun
 | Arch, CachyOS, EndeavourOS | `.pkg.tar.zst` | Arch, only in a container |
 | Bazzite, Kinoite, openSUSE | `.rpm` | no |
 
-Install [G-Helper for Linux](https://github.com/utajum/g-helper-linux) first, then the file from [Releases](../../releases), and open Orbit Setup. On GNOME, log out and back in afterwards so the extension shows up.
+Install the file from [Releases](../../releases) and open Orbit Setup. It installs [G-Helper for Linux](https://github.com/utajum/g-helper-linux) too if you don’t have it. Log out and back in when it asks you to.
 
 Settings > Position moves it. On Windows and Linux it can be on one screen or several, and with Smart on it shows on one at a time and moves to the next while an app is full screen. On GNOME you
 pick a place in the top bar. If you use more than one desktop, Orbit asks where it should go the first time you log in to each, and can keep their menus the same.

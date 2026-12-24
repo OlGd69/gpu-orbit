@@ -119,7 +119,7 @@ sealed class Engine
                 ["optPending"] = store.Optimized && BootedMux == 0 && store.MuxQueued == 1,   // Optimized queued with Hybrid
                 ["switching"] = expectGpu,       // a requested live switch still on its way ("" if none)
                 ["switchingProfile"] = expectProfile,   // requested profile (0 Silent, 1 Balanced, 2 Turbo) not landed yet, else -1
-                ["kbSync"] = store.KeyboardSync,
+                ["kbSync"] = store.Lights,
                 ["dgpuKbd"] = store.DgpuKeyboard,
                 ["fnLock"] = FnLock ? 1 : 0,
                 ["fnBusy"] = GpuOrbit.FnLock.Applying,

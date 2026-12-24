@@ -41,16 +41,18 @@ static class PerKey
 
     public enum What { Start, Colour, Rest }
     public readonly record struct Stop(double T, What Is, (double r, double g, double b) C = default);
-    public sealed record Wave(List<Stop> Stops, Func<double, double, double> Delay)
+    /// <summary>Places: the table above, or what a LampArray says of itself.</summary>
+    public sealed record Wave(List<Stop> Stops, Func<double, double, double> Delay, (double x, double y)?[] Places)
     {
-        public double End { get; } = Stops[^1].T + At.Max(p => p is { } k ? Delay(k.x, k.y) : 0);
+        public double End { get; } = Stops[^1].T + Places.Max(p => p is { } k ? Delay(k.x, k.y) : 0);
     }
 
     const double Half = 0.28, Dim = 0.32;
 
     /// <summary>null: this command has no animation.</summary>
-    public static Wave? For(string cmd, (double r, double g, double b)? colour, (double r, double g, double b)? mode)
+    public static Wave? For(string cmd, (double r, double g, double b)? colour, (double r, double g, double b)? mode, (double x, double y)?[]? places = null)
     {
+        places ??= At;
         var s = new List<Stop> { new(0, What.Start) };
         double t = 0;
         // a brighter edge runs ahead of the colour
@@ -68,7 +70,7 @@ static class PerKey
             }
         }
         void Hold(double d) => s.Add(s[^1] with { T = t += d });
-        Wave Back(double d, Func<double, double, double> delay) { s.Add(new(t += d, What.Rest)); return new(s, delay); }
+        Wave Back(double d, Func<double, double, double> delay) { s.Add(new(t += d, What.Rest)); return new(s, delay, places); }
 
         if (cmd == "release") return Back(0.4, (x, _) => (1 - x) * 0.25);
         if (colour is not { } c) return null;
@@ -97,9 +99,9 @@ static class PerKey
     /// <summary>The whole deck at one moment.</summary>
     public static void Frame(Wave w, double t, (double r, double g, double b)[] start, (double r, double g, double b)[] rest, (double r, double g, double b)[] to)
     {
-        for (int k = 0; k < Count; k++)
+        for (int k = 0; k < w.Places.Length; k++)
         {
-            if (At[k] is not { } p) continue;
+            if (w.Places[k] is not { } p) continue;
             double own = t - w.Delay(p.x, p.y);
             var s = w.Stops;
             if (own <= 0) { to[k] = start[k]; continue; }

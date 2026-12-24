@@ -424,21 +424,26 @@ class Host(QObject):
             self.wait_for_tray()
         self.claimed = False
         for sig in ("modeChanged", "profileChanged", "dgpuAwakeChanged", "pendingChanged", "hubOkChanged", "langChanged",
-                    "uiFontChanged", "uiWeightChanged"):
+                    "uiFontChanged", "uiWeightChanged", "barSayChanged", "barRestChanged", "barRestColorChanged"):
             getattr(self.root, sig).connect(self.publish)
         self.bus = Bus(self)
         self.root.topBarPlaceChanged.connect(self.publish)      # moved in the settings card
 
     def state(self):
         """What the GNOME extension draws, and where in the top bar: the running mode (and its name, in the widget's language), the profile,
-        whether the dGPU is awake, a mode queued for the reboot, and whether the helper answers."""
+        whether the dGPU is awake, a mode queued for the reboot, whether the helper answers, and what to say for the moment instead of the
+        mode ("Fn Lk", with a padlock)."""
         r = self.root
         mode = str(r.property("mode"))
-        return json.dumps({"mode": mode, "name": call_ret(r, "tr", call_ret(r, "modeName", mode)) or mode.capitalize(),
+        say = r.property("barSay")
+        say = (say.toVariant() if hasattr(say, "toVariant") else say) or {}
+        return json.dumps({"mode": mode, "name": str(r.property("barRest") or "") or call_ret(r, "tr", call_ret(r, "modeName", mode)) or mode.capitalize(),
                            "profile": r.property("profile"), "awake": bool(r.property("dgpuAwake")),
                            "pending": str(r.property("pending") or ""), "ok": bool(r.property("hubOk")),
                            "place": str(r.property("topBarPlace") or "tray"),
-                           "font": str(r.property("uiFont") or ""), "weight": int(r.property("uiWeight") or 0)})
+                           "font": str(r.property("uiFont") or ""), "weight": int(r.property("uiWeight") or 0),
+                           "color": str(r.property("barRestColor") or ""),
+                           "say": str(say.get("text") or ""), "sayColor": str(say.get("color") or ""), "mark": str(say.get("mark") or "")})
 
     def publish(self, *_):
         self.bus.State.emit(self.state())

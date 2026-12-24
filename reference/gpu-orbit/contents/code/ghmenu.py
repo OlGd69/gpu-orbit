@@ -155,7 +155,8 @@ def main():
         hit = hits[0]
         call(*t, IFACE, "Event", GLib.Variant("(isvu)", (hit["id"], "clicked", GLib.Variant("i", 0),
                                                        int(time.time()))))
-        print(f"clicked {hit['id']} {hit['label']!r}")
+        was = {True: " was on", False: " was off"}.get(hit["checked"], "")
+        print(f"clicked {hit['id']} {hit['label']!r}{was}")
         return 0
     return 1
 
