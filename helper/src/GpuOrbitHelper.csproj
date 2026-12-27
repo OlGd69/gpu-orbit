@@ -10,6 +10,17 @@
     <AssemblyName>GpuOrbitHelper</AssemblyName>
     <RootNamespace>GpuOrbit</RootNamespace>
     <Version>0.2.0</Version>
+  </PropertyGroup>
+  <!-- a release says nothing of the commit: the same source always gives the same file. In Orbit Dev, diagnostics name it -->
+  <PropertyGroup Condition="'$(OrbitChannel)' == 'beta' Or '$(OrbitChannel)' == 'release'">
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+  <PropertyGroup>
+    <AssemblyTitle>GPU Orbit Helper</AssemblyTitle>
+    <Product>GPU Orbit</Product>
+    <Company>GPU Orbit</Company>
     <!-- single-file, framework-dependent (.NET 8 runtime is installed) -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>

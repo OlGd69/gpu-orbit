@@ -89,6 +89,11 @@ If the taskbar misbehaves: Windhawk -> this mod -> Disable.
 #include <unordered_map>
 #include <vector>
 
+// Explorer also starts for a moment without a taskbar: a program opening a link or folder through it. As such a process ends,
+// Windows has already stopped the threads, and destroying what is left here (a running std::thread, above all) crashes it.
+// So nothing below is destroyed as a process ends. Unloading clears up by itself, in Wh_ModBeforeUninit.
+#pragma clang attribute push([[clang::no_destroy]], apply_to = variable(is_global))
+
 using namespace winrt::Windows::UI::Xaml;
 namespace wf = winrt::Windows::Foundation;
 namespace wux = winrt::Windows::UI::Xaml;
@@ -840,6 +845,8 @@ static std::wstring Utf8ToWide(const std::string& s) {
     return w;
 }
 
+static bool OwnTaskbar();
+
 static void PipeThread() {
     bool lastConnected = false;
     auto setConnected = [&](bool c) {
@@ -860,6 +867,10 @@ static void PipeThread() {
     HANDLE readEv = CreateEvent(nullptr, TRUE, FALSE, nullptr);
     HANDLE writeEv = CreateEvent(nullptr, TRUE, FALSE, nullptr);
     while (!g_unloading) {
+        if (!OwnTaskbar()) {                           // not the widget: the helper must not take it for one
+            if (WaitForSingleObject(g_stopEvent, 500) == WAIT_OBJECT_0) break;
+            continue;
+        }
         HANDLE h = CreateFileW(L"\\\\.\\pipe\\gpu-orbit", GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                                FILE_FLAG_OVERLAPPED, nullptr);
         if (h == INVALID_HANDLE_VALUE) {
@@ -5912,13 +5923,14 @@ static void DragEnd() {
 static void WireSlot(MenuSlot* s, int i) {
     auto& sd = s->side[i];
     std::wstring key = s->key;
+    // the handlers take their element from the sender: one that holds its own element keeps both for good
     auto cover = sd.cover;
-    cover.PointerPressed([key, i, cover](auto&&, Input::PointerRoutedEventArgs const& e) {
+    cover.PointerPressed([key, i](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
         if (!g_menu || !g_menu->editing || !g_menu->dragKey.empty()) return;
         auto& m = *g_menu;
         auto* sl = FindSlot(key);
         e.Handled(true);
-        if (!cover.CapturePointer(e.Pointer())) return;
+        if (!o.as<UIElement>().CapturePointer(e.Pointer())) return;
         auto p = e.GetCurrentPoint(m.stage).Position(), q = e.GetCurrentPoint(sl->side[i].box).Position();
         m.dragKey = key;
         m.dragLive = i == 0;
@@ -5934,11 +5946,11 @@ static void WireSlot(MenuSlot* s, int i) {
         e.Handled(true);
         DragMove(e.GetCurrentPoint(g_menu->stage).Position());
     });
-    cover.PointerReleased([key, cover](auto&&, Input::PointerRoutedEventArgs const& e) {
+    cover.PointerReleased([key](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
         if (!g_menu || g_menu->dragKey != key) return;
         e.Handled(true);
         DragEnd();
-        cover.ReleasePointerCapture(e.Pointer());
+        o.as<UIElement>().ReleasePointerCapture(e.Pointer());
     });
     cover.PointerCaptureLost([key](auto&&, auto&&) { if (g_menu && g_menu->dragKey == key) DragEnd(); });
 
@@ -5947,10 +5959,10 @@ static void WireSlot(MenuSlot* s, int i) {
     auto arc = sd.tabArc;
     tab.PointerEntered([arc](auto&&, auto&&) { arc.StrokeThickness(4); arc.Opacity(1); });
     tab.PointerExited([arc](auto&&, auto&&) { if (!g_menu || !g_menu->sizing) { arc.StrokeThickness(3.2); arc.Opacity(0.85); } });
-    tab.PointerPressed([key, i, tab](auto&&, Input::PointerRoutedEventArgs const& e) {
+    tab.PointerPressed([key, i](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
         if (!g_menu || !g_menu->editing || !g_menu->dragKey.empty() || g_menu->sizing) return;
         e.Handled(true);
-        if (!tab.CapturePointer(e.Pointer())) return;
+        if (!o.as<UIElement>().CapturePointer(e.Pointer())) return;
         g_menu->sizing = true;
         g_menu->sizeMoved = false;
         g_menu->sizeLeft = Controls::Canvas::GetLeft(FindSlot(key)->side[i].box);
@@ -5980,10 +5992,10 @@ static void WireSlot(MenuSlot* s, int i) {
         LayoutMenu(true);
         SaveMenuLayout();
     };
-    tab.PointerReleased([end, tab](auto&&, Input::PointerRoutedEventArgs const& e) {
+    tab.PointerReleased([end](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
         e.Handled(true);
         end(true);
-        tab.ReleasePointerCapture(e.Pointer());
+        o.as<UIElement>().ReleasePointerCapture(e.Pointer());
     });
     tab.PointerCaptureLost([end](auto&&, auto&&) { end(false); });
 }
@@ -8544,6 +8556,13 @@ static HWND PrimaryTaskbar() {
     return p.empty() ? nullptr : p[0];
 }
 
+// Is this the explorer with the taskbar (or was it)? Another one leaves the helper and the crash count alone.
+static bool OwnTaskbar() {
+    static std::atomic<bool> own{false};
+    if (!own && PrimaryTaskbar()) own = true;
+    return own;
+}
+
 // where the first one goes
 static HWND FindTaskbarWnd() {
     HWND t = g_targetTaskbar.load();
@@ -9201,6 +9220,7 @@ static void WatchThread() {
         if (g_guardAt != 0 && NowMs() - g_guardAt > 10000) GuardClear();
         if (g_retry.exchange(false)) { RetryAttach(); tries = wait = 0; }
         if (!g_attached) {
+            if (!OwnTaskbar()) continue;
             if (g_paused) { SetProblem("paused"); continue; }
             if (WindowsEnding()) continue;
             if (--wait > 0) continue;
@@ -9233,6 +9253,7 @@ static void WatchThread() {
 
 BOOL Wh_ModInit() {
     Wh_Log(L"init");
+    g_unloading = false;                              // the same DLL again, if it had to stay (see LetGo)
     LoadSettings();
     // whatever is wrong, stay loaded: the watch thread retries, and the pipe says what it is
     g_symbols = HookTaskbarDllSymbols();
@@ -9254,6 +9275,20 @@ void Wh_ModAfterInit() {
     g_watchThread = std::thread(WatchThread);
 }
 
+// XAML lets go of what was taken out a moment later, with every handler it had, and those are code in this DLL. Unloaded
+// before that, the taskbar crashed: at each update, if the menu had been open. C++/WinRT counts them, so wait for the last.
+static void LetGo() {
+    int n;
+    for (double t = NowMs(); (n = (int)(uint32_t)winrt::get_module_lock()) > 0 && NowMs() - t < 3000;) Sleep(10);
+    if (n <= 0) {                                      // and until the taskbar's thread is out of the last one
+        if (HWND h = PrimaryTaskbar()) RunFromWindowThread(h, [](void*) {}, nullptr);
+        return;
+    }
+    HMODULE m;
+    GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)(void*)LetGo, &m);
+    Wh_Log(L"XAML still has %d handlers: this version stays in memory until explorer restarts", n);
+}
+
 void Wh_ModBeforeUninit() {
     Wh_Log(L"before uninit");
     g_unloading = true;
@@ -9269,6 +9304,7 @@ void Wh_ModBeforeUninit() {
         std::lock_guard<std::mutex> lk(g_dispatcherMutex);
         g_dispatcher = nullptr;
     }
+    LetGo();
 }
 
 void Wh_ModUninit() {
@@ -9289,3 +9325,5 @@ void Wh_ModSettingsChanged() {
     }
     Kick();
 }
+
+#pragma clang attribute pop

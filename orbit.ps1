@@ -221,7 +221,7 @@ function Invoke-Setup([string]$Channel = 'release') {
         "-res:$file,$name"
     }
     $info = Join-Path $pack 'info.cs'
-    [IO.File]::WriteAllText($info, "using System.Reflection; [assembly: AssemblyTitle(`"GPU Orbit Setup`")] [assembly: AssemblyProduct(`"GPU Orbit`")] [assembly: AssemblyVersion(`"$version`")] [assembly: AssemblyFileVersion(`"$version`")]")
+    [IO.File]::WriteAllText($info, "using System.Reflection; [assembly: AssemblyTitle(`"GPU Orbit Setup`")] [assembly: AssemblyProduct(`"GPU Orbit`")] [assembly: AssemblyCompany(`"GPU Orbit`")] [assembly: AssemblyVersion(`"$version`")] [assembly: AssemblyFileVersion(`"$version`")]")
     $fx = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
     $refs = 'mscorlib', 'System', 'System.Core', 'System.Xaml', 'Microsoft.CSharp', 'WPF\WindowsBase', 'WPF\PresentationCore', 'WPF\PresentationFramework' | ForEach-Object { "-r:$fx\$_.dll" }
     $sdk = dotnet --list-sdks | ForEach-Object { if ($_ -match '^(\S+) \[(.+)\]$') { Join-Path $Matches[2] "$($Matches[1])\Roslyn\bincore\csc.dll" } } | Where-Object { Test-Path $_ } | Select-Object -Last 1
