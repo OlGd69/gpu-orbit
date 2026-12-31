@@ -11,7 +11,7 @@
         ],
         "Category": "System Information",
         "License": "GPL-3.0-only",
-        "Version": "1.87"
+        "Version": "2.0"
     },
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0",

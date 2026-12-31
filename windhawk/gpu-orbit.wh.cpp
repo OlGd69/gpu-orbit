@@ -2,7 +2,7 @@
 // @id              gpu-orbit
 // @name            GPU Orbit
 // @description     GPU mode + power profile orbit for the Windows 11 taskbar (port of the GPU Orbit Plasma widget)
-// @version         0.49.0
+// @version         2.0.0
 // @author          Oliver
 // @include         explorer.exe
 // @architecture    x86-64

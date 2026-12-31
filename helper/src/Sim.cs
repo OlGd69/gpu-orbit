@@ -207,7 +207,7 @@ static class Sim
         }
         else if (a is ["charge", var n] && double.TryParse(n, NumberStyles.Float, CultureInfo.InvariantCulture, out double p)) lock (gate) pct = Math.Clamp(p, 0, 100);
         else if (a is ["cooling", "ok" or "cpufan" or "gpufan" or "fans" or "cputemp" or "all" or "stopped"]) cooling = a[1];
-        else if (a is ["update"]) { Offer = ("2.0", "ready"); Updates.Publish(); }
+        else if (a is ["update"]) { Offer = ("3.0", "ready"); Updates.Publish(); }
         else return "usage: sim plug usbc|adapter|battery, sim charge <percent>, sim cooling cpufan|gpufan|fans|cputemp|all|stopped|ok, or sim update";
         return "ok";
     }

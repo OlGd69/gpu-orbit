@@ -174,8 +174,14 @@ release)
     "$0" strings >/dev/null
     [ -z "$(git -C "$ROOT" status --porcelain)" ] || { git -C "$ROOT" status --short; echo "Making the translations changed these: commit them, then linux/orbit.sh public."; exit 1; }
     tree=$(public_tree)
-    # every public release has a version number of its own; builds only count the work between two of them
-    ! gh api "repos/$PUB/releases" --paginate -q '.[] | select(.draft | not) | .assets[].name' | grep -qE "^gpu-orbit[-_]${VER//./\\.}-" \
+    # every public release has a version number of its own, builds only count the work between two of them. 2.0, 3.0: both systems, with
+    # the same number, into the Windows draft. 2.1: only one of them
+    if [ -n "$INTO" ]; then
+        case "$INTO" in v"$VER".*) ;; *) echo "$INTO and these packages ($VER) need the same version number."; exit 1 ;; esac
+    else
+        case "$VER" in *.0) echo "$VER is a release for both systems: release [beta] v<the Windows draft's version>. One for Linux alone is the next point number."; exit 1 ;; esac
+    fi
+    ! gh api "repos/$PUB/releases" --paginate -q '.[] | select(.draft | not) | .tag_name, .assets[].name' | grep -qE "^(gpu-orbit[-_]${VER//./\\.}-|v${VER//./\\.}\.)" \
         || { echo "$VER is public already: raise the version in reference/gpu-orbit/metadata.json and set the build to 1."; exit 1; }
     git -C "$ROOT" fetch -q public
     [ "$(git -C "$ROOT" rev-parse 'public/main^{tree}')" = "$tree" ] || { echo "The public repo doesn't have this source: linux/orbit.sh public, then push it."; exit 1; }

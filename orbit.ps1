@@ -301,25 +301,29 @@ function Invoke-Release([string]$Channel) {
         $url = (git remote get-url public) -replace '\.git$', ''
         $asks = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\helper\src\Releases.cs"), 'Repo = "([^"]+)"').Groups[1].Value
         if (-not $url.EndsWith("/$asks")) { throw "Orbit looks for new versions in $asks (Releases.cs), not in $url." }
-        # every public release has a version number of its own; builds only count the work between two of them
+        # every public release has a version number of its own, builds only count the work between two of them. 2.0, 3.0: both systems,
+        # with the same number. 2.1: only one of them
         $out = @(Invoke-RestMethod "https://api.github.com/repos/$asks/releases?per_page=100" -UserAgent 'gpu-orbit' | ForEach-Object { $_ })      # published ones only
         $win = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\windhawk\gpu-orbit.wh.cpp"), '// @version\s+([\d.]+)').Groups[1].Value
         $lin = (Get-Content "$PSScriptRoot\reference\gpu-orbit\metadata.json" -Raw -Encoding UTF8 | ConvertFrom-Json).KPlugin.Version
-        if ($out.tag_name -match "^v$([regex]::Escape($win))(\.|$)") { throw "$win is public already: raise // @version in windhawk\gpu-orbit.wh.cpp." }
-        if ($out.assets.name -match "^gpu-orbit[-_]$([regex]::Escape($lin))-") { throw "The Linux packages go into the same release and $lin is public already: raise the version in reference\gpu-orbit\metadata.json and set its build to 1." }
+        $short = ([version]$win).ToString(2)
+        $both = $short -eq $lin
+        if (-not $both -and ($short -like '*.0' -or [version]$short -lt [version]$lin)) { throw "Windows is $short and Linux $lin. A release for both has one number (2.0); one for Windows alone is the next point number (2.1)." }
+        if ($out.tag_name -match "^v$([regex]::Escape($short))\." -or $out.assets.name -match "^gpu-orbit[-_]$([regex]::Escape($short))-") { throw "$short is public already: raise // @version in windhawk\gpu-orbit.wh.cpp, and for both systems the version in reference\gpu-orbit\metadata.json, with its build at 1." }
         $tree = Get-PublicTree
         git fetch -q public
         if ((git rev-parse 'public/main^{tree}') -ne $tree) { throw 'The public repo doesn''t have this source: .\orbit.ps1 public, then push it.' }
         Invoke-Setup $Channel
         if ($script:failed) { return }
-        $version = (Get-WidgetBuild)[0]
+        $version = (Get-SetupWidget).version
         $exe = Join-Path $PSScriptRoot 'setup\publish\OrbitSetup.exe'
         if ((Get-Item $exe).VersionInfo.FileVersion -ne $version) { throw "The setup isn't $version." }
         $n = [version]$version
-        $title = "Orbit $(if ($Channel -eq 'beta') { 'Beta ' })$($n.ToString($(if ($n.Build) { 3 } else { 2 })))$(if ($n.Revision -gt 1) { " build $($n.Revision)" })"
+        $title = "Orbit $(if (-not $both) { 'for Windows ' })$(if ($Channel -eq 'beta') { 'Beta ' })$($n.ToString($(if ($n.Build) { 3 } else { 2 })))$(if ($n.Revision -gt 1) { " build $($n.Revision)" })"
         Start-Process "$url/releases/new?tag=v$version&target=main&title=$([Uri]::EscapeDataString($title))$(if ($Channel -eq 'beta') { '&prerelease=1' })"
         "Add this file on the page that opened, make sure 'pre-release' is $(if ($Channel -eq 'beta') { 'on' } else { 'off' }), and press Save draft, not Publish:"
         "  $exe"
+        if (-not $both) { return }
         'Then on Linux, with this same source, add its three packages to that draft. Publish it once they are there:'
         "  linux/orbit.sh release $(if ($Channel -eq 'beta') { 'beta ' })v$version"
     } finally { Pop-Location }
