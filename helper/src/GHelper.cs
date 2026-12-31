@@ -141,15 +141,18 @@ static class GHelper
         return "sent";
     }
 
-    /// <summary>G-Helper's profile hotkeys: Ctrl+Shift+Alt+F17 Balanced (0), F18 Turbo (1), F16 Silent (2).</summary>
-    public static string SetProfile(string profile)
+    /// <summary>G-Helper's profile hotkeys, Ctrl+Shift+Alt and F16 Silent, F17 Balanced, F18 Turbo, F19 and F20 its first two
+    /// custom modes, unless its settings say otherwise. A profile picked while the last one is still being applied replaces it.</summary>
+    public static string SetProfile(int id, GhConfig cfg)
     {
         if (!Running) return "G-Helper isn't running";
-        if (Sim.On) return Sim.SetProfile(profile);
-        byte key = profile switch { "silent" => 0x7F, "balanced" => 0x80, "turbo" => 0x81, _ => (byte)0 };
-        if (key == 0) return "unknown profile " + profile;
-        Win.Chord(key, Win.VK_CONTROL, Win.VK_SHIFT, Win.VK_MENU);
-        Log.Info($"profile {profile}: sent Ctrl+Shift+Alt+F{key - 0x6F}");
+        if (id > 2 && !cfg.Customs().Any(c => c.Id == id)) return "refused: no such profile";
+        byte key = cfg.ProfileKey(id);
+        if (key == 0) return "refused: G-Helper has no hotkey for it";
+        if (Sim.On) return Sim.SetProfile(id);
+        var mods = cfg.ProfileModifiers.Select(m => m switch { "win" => (byte)0x5B, "shift" => Win.VK_SHIFT, "control" => Win.VK_CONTROL, "alt" => Win.VK_MENU, _ => (byte)0 }).Where(m => m != 0).ToArray();
+        Win.Chord(key, mods);
+        Log.Info($"profile {id}: sent {string.Join("+", cfg.ProfileModifiers)}+{(key is >= 0x70 and <= 0x87 ? "F" + (key - 0x6F) : $"0x{key:x2}")}");
         return "sent";
     }
 

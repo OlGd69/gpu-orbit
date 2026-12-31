@@ -28,6 +28,8 @@ The widget reads these over HTTP on 127.0.0.1:PORT (QML's XMLHttpRequest; no pro
   GET /diagnostics    a text about this laptop and the readings, for the settings card's "Copy diagnostics"
   GET /refresh?what=menu|all
                       read now instead of at the next tick (after a click, a retry)
+  POST /script {"do": "pick|load|save|run|stop|log|remove|icon|unicon", ...}   the user's own buttons (scripts.py); only from a program
+                      of this user, with the header "X-GPU-Orbit: widget"
 Nothing here changes a setting of the laptop or G-Helper: /set changes only GPU Orbit's own choices. Bound to 127.0.0.1 only.
 
   helper.py           run the service
@@ -102,7 +104,8 @@ def mux_next(lt, mux):
     """The MUX value the firmware will boot with after a MUX write this boot (G-Helper skips writes the
     other way, so its config can name a mode the firmware won't boot): the last real write in the journal.
     Cached until G-Helper's config changes (re-read for 5 s after a change: the log line can land late)."""
-    if lt != "1" and mux != "0":
+    # G-Helper clears its latch when Eco or Standard is picked, but not the write: the firmware still has it pending
+    if lt != "1" and mux != "0" and rd(A + "/pending_reboot") != "1":
         return ""
     c = os.path.join(RUN, "muxnext")
     try:
@@ -209,7 +212,7 @@ class Hub:
         self.cv = threading.Condition()
         self.seq = 0
         self.data = {"state": "", "battery": None, "menu": None, "check": None, "shared": None, "widget": None,
-                     "device": None, "copies": None}
+                     "device": None, "copies": None, "scripts": None}
         self.copies = {}                 # id -> [screen, polls waiting now, when the last one ended, edge, screen's name]
         self.last_poll = 0.0             # when a widget last asked for readings (the widget update's check)
         self.want = set()
@@ -252,6 +255,7 @@ class Hub:
 
 HUB = Hub()
 SHARE = [None]          # the sharing object, for /dual
+OWN = [None]            # the user's own buttons (scripts.py), for /script
 
 
 def log(*a):
@@ -259,7 +263,7 @@ def log(*a):
 
 
 def poller():
-    import battery, ghmenu, laptop, shared, sim
+    import battery, cooling, ghmenu, laptop, shared, sim
     share = shared.Shared()
     SHARE[0] = share
     nxt = {"state": 0.0, "battery": 0.0, "menu": 0.0}
@@ -283,6 +287,10 @@ def poller():
                             v += "|" + ("quiet" if share.gpu_quiet else "")
                         except Exception as e:
                             log("sharing the GPU mode failed:", repr(e))
+                            v += "|"
+                        v += "|" + cooling.FAULT[0]
+                    else:
+                        v += "||" + sim.cooling()
                     # a running update check's progress (updates.py writes it; gone when it's done)
                     try:
                         with open(os.path.join(RUN, "updates-check-progress.json")) as f:
@@ -301,6 +309,11 @@ def poller():
                         continue
                     v = battery.reading()
                     last_battery[0] = v
+                    try:
+                        s = HUB.data["state"].split("|")            # the graphics card's fan has to answer only while the card is on
+                        cooling.poll(len(s) > 14 and s[14] == "1" and s[7] != "1", log)
+                    except Exception as e:
+                        log("cooling:", repr(e))
                     if "battery" in asked:
                         share.next_try = 0       # asked to read again: try the Windows disk at once too
                     try:
@@ -344,6 +357,24 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass                     # the widget went away mid-poll (Plasma restarting): nothing to tell
+
+    def do_POST(self):
+        """/script: the user's own buttons. They run things, so only the widget may ask: a program of this very user (looked up
+        from the connection, as others on the laptop reach this port too), and no web page (those can't send the header)."""
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = -1
+        if self.path != "/script" or self.headers.get("X-GPU-Orbit") != "widget" or self.headers.get("Origin") or not 0 < n <= 65536 \
+                or not same_user(self.client_address[1], self.server.server_address[1]):
+            return self.send_error(403)
+        try:
+            q = json.loads(self.rfile.read(n))
+            out = OWN[0].ask(q) if OWN[0] and isinstance(q, dict) else {"error": "Couldn\u2019t add it"}
+        except Exception as e:
+            log("scripts:", repr(e))
+            out = {"error": "Couldn\u2019t add it"}
+        self.reply(out)
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -411,6 +442,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
+def same_user(port, to):
+    """Does the other end of a connection from 127.0.0.1:port belong to this user? (the kernel's own table)"""
+    try:
+        with open("/proc/net/tcp") as f:
+            for line in f.readlines()[1:]:
+                c = line.split()
+                if c[1] == f"0100007F:{port:04X}" and c[2] == f"0100007F:{to:04X}":
+                    return int(c[7]) == os.getuid()
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
+
+
 def import_font(url):
     """A font file for the label and menu: said back as its family and weight, or why it can't be used."""
     import shutil
@@ -449,7 +493,7 @@ def import_font(url):
 
 def diagnostics():
     """What someone helping would ask for first: the laptop, the versions and the latest readings."""
-    import platform
+    import cooling, platform
     d = HUB.data
     dev = d.get("device") or {}
     lines = ["GPU Orbit " + dev.get("helper", "") + (" (" + dev["channel"] + ")" if dev.get("channel") else ""),
@@ -459,6 +503,8 @@ def diagnostics():
              "Device: " + json.dumps({k: v for k, v in dev.items() if k not in ("prefs",)}),
              "Choices: " + json.dumps(dev.get("prefs", {})),
              "State: " + str(d.get("state")),
+             "Cooling: EC %s, fans %s %s, processor %s" % cooling.readings(),
+             "Own buttons: " + (OWN[0].summary() if OWN[0] else "none"),
              "Battery: " + json.dumps(d.get("battery")),
              "Menu: " + ", ".join(i["label"] for i in ((d.get("menu") or {}).get("items") or []) if not i.get("sep")),
              "Shared: " + json.dumps(d.get("shared"))]
@@ -518,6 +564,9 @@ def main():
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer.allow_reuse_address = True
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    import scripts
+    OWN[0] = scripts.Scripts(lambda v: HUB.put("scripts", v))
+    HUB.put("scripts", OWN[0].latest())
     threading.Thread(target=poller, daemon=True, name="poller").start()
     threading.Thread(target=fn_listener, daemon=True, name="fnesc").start()
     threading.Thread(target=release_checker, daemon=True, name="releases").start()

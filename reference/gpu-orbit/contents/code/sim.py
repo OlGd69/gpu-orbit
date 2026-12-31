@@ -8,6 +8,7 @@ about as long as on the real thing. Capacity and charger watts are from ASUS's s
 The simulated laptop's own state is a file in $XDG_RUNTIME_DIR/gpu-orbit (the clicks come from other processes).
 
   sim.py plug usbc|adapter|battery     sim.py charge <percent>     sim.py restart (what a reboot would bring)
+  sim.py cooling ok|cpufan|gpufan|fans|cputemp|all
 """
 import json, os, random, sys, time
 
@@ -118,6 +119,10 @@ def state_line():
     return "|".join(["", ds, "", "", prof, mux, "Hybrid", dd, pr, gh, "0", "3", "", mn, nv, "0", fl, "1", "1", "ok", ""])
 
 
+def cooling():
+    return load()[1].get("cooling", "")
+
+
 def battery():
     s, st = load()
     advance(st)
@@ -219,6 +224,8 @@ def command(args):
         st["pct"] = max(0.0, min(100.0, float(args[1])))
     elif args[:1] == ["limit"] and len(args) > 1:
         st["limit"] = int(args[1])
+    elif args[:1] == ["cooling"] and args[1:2] and args[1] in ("ok", "cpufan", "gpufan", "fans", "cputemp", "all"):
+        st["cooling"] = "" if args[1] == "ok" else args[1]
     elif args[:1] == ["restart"]:
         if st["muxNext"] >= 0:
             st["mux"], st["muxNext"] = st["muxNext"], -1
@@ -226,7 +233,7 @@ def command(args):
             st["eco"] = 0
         st["gh"] = "ultimate" if st["mux"] == 0 else "eco" if st["eco"] else "standard"
     else:
-        return "usage: sim.py plug usbc|adapter|battery, charge <percent>, limit <n>, restart"
+        return "usage: sim.py plug usbc|adapter|battery, charge <percent>, limit <n>, restart, cooling ok|cpufan|gpufan|fans|cputemp|all"
     save(st)
     return "ok"
 

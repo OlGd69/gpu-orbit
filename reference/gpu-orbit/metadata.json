@@ -11,9 +11,9 @@
         ],
         "Category": "System Information",
         "License": "GPL-3.0-only",
-        "Version": "1.86"
+        "Version": "1.87"
     },
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0",
-    "X-GPU-Orbit-Build": "45"
+    "X-GPU-Orbit-Build": "1"
 }

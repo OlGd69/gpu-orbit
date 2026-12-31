@@ -1,4 +1,6 @@
 #!/bin/sh
 set -e
+# the scripts approved for buttons of the menu ("Run as admin"): made at run time (scripts_root.py), so not the package's own files
+case "$1" in remove|purge) rm -rf /usr/local/lib/gpu-orbit/scripts /usr/local/lib/gpu-orbit/run-script /etc/systemd/system/gpu-orbit-script@.service /etc/systemd/system/gpu-orbit-script-drop@.service /etc/polkit-1/rules.d/50-gpu-orbit-scripts.rules || : ;; esac
 [ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || :
 exit 0

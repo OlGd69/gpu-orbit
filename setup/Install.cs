@@ -106,7 +106,7 @@ static class Places
     public static string Windhawk => Path.Combine(Programs, "Windhawk");
     public static string WindhawkData => Path.Combine(Common, "Windhawk");
     public const string ModId = "local@gpu-orbit", ModKey = @"SOFTWARE\Windhawk\Engine\Mods\" + ModId;
-    public const string HelperTask = "GPU Orbit Helper", UpdateTask = "GPU Orbit Widget Update", ShareTask = "GPU Orbit Shared Files";
+    public const string HelperTask = "GPU Orbit Helper", UpdateTask = "GPU Orbit Widget Update", ShareTask = "GPU Orbit Shared Files", ScriptsTask = "GPU Orbit Scripts";
     /// <summary>Only administrators can write here: what the two tasks run, and what Linux left (Share in the helper).</summary>
     public static string Safe => Path.Combine(Programs, "GPU Orbit");
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GPU Orbit";
@@ -741,6 +741,10 @@ static class Admin
         if (Directory.Exists(Mods)) foreach (string f in Directory.GetFiles(Mods, Places.ModId + "_*.dll")) if (Ours(Path.GetFileName(f))) TryDelete(f);
         TryDelete(Source);
         Drop(Places.UpdateTask, "WidgetUpdate.exe");
+        string scripts = Path.Combine(Places.Safe, "scripts");                // the approved copies; the originals are the user's own
+        if (Directory.Exists(scripts)) try { Directory.Delete(scripts, true); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { say("log " + e.Message); }
+        if (Directory.Exists(Places.Safe)) foreach (string f in Directory.GetFiles(Places.Safe, "RunScript.*.old")) TryDelete(f);
+        Drop(Places.ScriptsTask, "RunScript.exe");
         DropShare(say);
     }
 }

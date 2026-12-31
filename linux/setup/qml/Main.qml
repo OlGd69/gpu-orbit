@@ -176,7 +176,7 @@ Window {
     property int idleN: 1
     Timer {
         id: idle; interval: 2600; repeat: true; triggeredOnStart: true
-        onTriggered: { const p = [1, 2, 1, 0], m = [1, 2, 1, 0]; orbit.profile(p[idleN % 4]); orbit.mode(m[idleN % 4], 0); idleN++ }
+        onTriggered: { const p = [1, 2, 1, 0], m = [1, 2, 1, 0]; orbit.profile(p[idleN % 4]); orbit.mode(m[idleN % 4]); idleN++ }
     }
 
     // ---------------- dual boot

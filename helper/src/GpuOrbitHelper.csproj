@@ -10,6 +10,8 @@
     <AssemblyName>GpuOrbitHelper</AssemblyName>
     <RootNamespace>GpuOrbit</RootNamespace>
     <Version>0.2.0</Version>
+    <!-- the folder it was built in stays out of the exe -->
+    <PathMap>$(MSBuildProjectDirectory)=/helper</PathMap>
   </PropertyGroup>
   <!-- a release says nothing of the commit: the same source always gives the same file. In Orbit Dev, diagnostics name it -->
   <PropertyGroup Condition="'$(OrbitChannel)' == 'beta' Or '$(OrbitChannel)' == 'release'">

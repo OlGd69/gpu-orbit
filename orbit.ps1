@@ -10,6 +10,7 @@ GPU Orbit: every project task in one script. Run in a normal (not admin) PowerSh
                                   there compiles it and puts it in place. Each offer is a new build of the same version
   .\orbit.ps1 autoupdate on|off   (ADMIN, once) lets the widget put its updates in place without asking Windows each time
   .\orbit.ps1 share on|off        (ADMIN, once) shares the charge limit and battery history with Linux over the EFI partition
+  .\orbit.ps1 scripts off         (ADMIN) removes what runs the menu's own buttons as admin, and their approved copies
   .\orbit.ps1 setup [beta|dev]    build the installer: setup\publish\OrbitSetup.exe, with the helper and widget in it (see Channels)
   .\orbit.ps1 setup demo [...]    show the installer with nothing read or changed. auto: it plays itself. declined | download |
                                   widget | asus: that problem, once. again: dual boot, begun on Linux. single: no Linux here.
@@ -17,7 +18,8 @@ GPU Orbit: every project task in one script. Run in a normal (not admin) PowerSh
   .\orbit.ps1 send <command>      send the running helper one command and print the reply
   .\orbit.ps1 watch [seconds]     print everything the helper sends (Ctrl+C to stop)
   .\orbit.ps1 log [pattern]       last lines of the helper's log, optionally only those matching
-  .\orbit.ps1 release [beta]      build everything for the public repo and open its page for a new release (beta: pre-release), filled in. You
+  .\orbit.ps1 release [beta]      build everything for the public repo and open its page for a new release (beta: pre-release), filled in. It takes
+                                  a version number that isn't public yet, on both systems. You
                                   add the file and save a draft; the Linux packages go into it on Linux. Installed copies find it within a day
                                   of being published
   .\orbit.ps1 simulate <laptop>   show another laptop on the widget until Ctrl+C: strix | scar | tuf | g14 | zenbook | z13 | radeon.
@@ -32,14 +34,15 @@ Channels: what kind of build it is, shown in the setup and in the widget's setti
 The public copy (only in the private repo; PRIVATE lists what stays out):
   .\orbit.ps1 public [message]    make the next commit of the public copy, on the branch "public", from what is committed here. Nothing is sent
 
-Helper commands: ping | state | open | kbd <cmd> | gpu eco|standard | profile silent|balanced|turbo |
+Helper commands: ping | state | open | kbd <cmd> | gpu eco|standard | profile silent|balanced|turbo|<number of a custom mode> |
   mux ultimate|hybrid|cancel | optimized 0|1 | limit <n> [once] | set keyboardSync|dgpuKeyboard 0|1 | reboot |
   reboot linux | dualboot (read the two setups' notes again) |
   swipe left|right (over the menu pill under the pointer) | fnlock 0|1 | pad 0|1 (touchpad listening) |
   updates check|run|system|log|widget | service orbitUpdates|appUpdates|queueUltimate 0|1 |
   diagnostics (to the clipboard) | widget (which one is connected) | ghelper get (its download page) | font pick [current] | font import
-  On a simulated laptop:  sim plug usbc|adapter|battery   |   sim charge <percent>   |   sim update   |   sim stop
-  Shown on the widget only, nothing is changed:  testjob failed|limit|slow|notcharging|fnlock|fnunlock
+  On a simulated laptop:  sim plug usbc|adapter|battery   |   sim charge <percent>   |   sim update   |   sim stop   |
+                          sim cooling cpufan|gpufan|fans|cputemp|all|stopped|ok
+  Shown on the widget only, nothing is changed:  testjob failed|limit|slow|notcharging|fnlock|fnunlock|cooling
   Keyboard animations:  kbd once 00e5ff   |   kbd seq ff7a00 restore
 
 Firmware reads and the MUX recovery write are kept apart, in helper\probe\probe.ps1.
@@ -109,6 +112,9 @@ function Invoke-Uninstall {
     }
     if (Get-ScheduledTask -TaskName 'GPU Orbit Shared Files' -ErrorAction SilentlyContinue) {
         'NOTE: the task that shares with Linux is still there. In an admin PowerShell: .\orbit.ps1 share off'
+    }
+    if (Get-ScheduledTask -TaskName 'GPU Orbit Scripts' -ErrorAction SilentlyContinue) {
+        'NOTE: the task for scripts with admin rights is still there. In an admin PowerShell: .\orbit.ps1 scripts off'
     }
     if ($Purge) { Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue; "Removed $dataDir." }
     'Done.'
@@ -288,12 +294,19 @@ function Invoke-Public([string]$Message) {
 # Publishing is done by hand on GitHub: this builds from exactly what is pushed and fills its page in.
 function Invoke-Release([string]$Channel) {
     Push-Location $PSScriptRoot
+    [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
     try {
         # what people download is built from what they can read
         if ((git remote) -notcontains 'public') { throw 'There is no public repo yet: git remote add public <its address>' }
         $url = (git remote get-url public) -replace '\.git$', ''
         $asks = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\helper\src\Releases.cs"), 'Repo = "([^"]+)"').Groups[1].Value
         if (-not $url.EndsWith("/$asks")) { throw "Orbit looks for new versions in $asks (Releases.cs), not in $url." }
+        # every public release has a version number of its own; builds only count the work between two of them
+        $out = @(Invoke-RestMethod "https://api.github.com/repos/$asks/releases?per_page=100" -UserAgent 'gpu-orbit' | ForEach-Object { $_ })      # published ones only
+        $win = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\windhawk\gpu-orbit.wh.cpp"), '// @version\s+([\d.]+)').Groups[1].Value
+        $lin = (Get-Content "$PSScriptRoot\reference\gpu-orbit\metadata.json" -Raw -Encoding UTF8 | ConvertFrom-Json).KPlugin.Version
+        if ($out.tag_name -match "^v$([regex]::Escape($win))(\.|$)") { throw "$win is public already: raise // @version in windhawk\gpu-orbit.wh.cpp." }
+        if ($out.assets.name -match "^gpu-orbit[-_]$([regex]::Escape($lin))-") { throw "The Linux packages go into the same release and $lin is public already: raise the version in reference\gpu-orbit\metadata.json and set its build to 1." }
         $tree = Get-PublicTree
         git fetch -q public
         if ((git rev-parse 'public/main^{tree}') -ne $tree) { throw 'The public repo doesn''t have this source: .\orbit.ps1 public, then push it.' }
@@ -303,7 +316,7 @@ function Invoke-Release([string]$Channel) {
         $exe = Join-Path $PSScriptRoot 'setup\publish\OrbitSetup.exe'
         if ((Get-Item $exe).VersionInfo.FileVersion -ne $version) { throw "The setup isn't $version." }
         $n = [version]$version
-        $title = "Orbit $(if ($Channel -eq 'beta') { 'Beta ' })$($n.ToString($(if ($n.Build) { 3 } else { 2 })))$(if ($n.Revision) { " build $($n.Revision)" })"
+        $title = "Orbit $(if ($Channel -eq 'beta') { 'Beta ' })$($n.ToString($(if ($n.Build) { 3 } else { 2 })))$(if ($n.Revision -gt 1) { " build $($n.Revision)" })"
         Start-Process "$url/releases/new?tag=v$version&target=main&title=$([Uri]::EscapeDataString($title))$(if ($Channel -eq 'beta') { '&prerelease=1' })"
         "Add this file on the page that opened, make sure 'pre-release' is $(if ($Channel -eq 'beta') { 'on' } else { 'off' }), and press Save draft, not Publish:"
         "  $exe"
@@ -329,9 +342,11 @@ function Set-AdminTask([string]$What, [string]$To) {
             'Puts a new build of the GPU Orbit taskbar widget in place when asked from its menu.', 'Off: Windows asks again for each widget update.'
         share = 'GPU Orbit Shared Files', 'SharedFiles.exe', '--share-task', $dataDir,
             'Exchanges the charge limit and battery history with Linux on the EFI partition for GPU Orbit.', 'Off: nothing goes to the EFI partition any more. What is there stays.'
+        scripts = 'GPU Orbit Scripts', 'RunScript.exe', '', '', '', 'Off: buttons that run as admin have to be saved again.'
     }[$What]
     $home2 = Join-Path $env:ProgramFiles 'GPU Orbit'
     if ($To -notin 'on', 'off') { throw "$What on or off?" }
+    if ($What -eq 'scripts' -and $To -eq 'on') { throw 'This one comes with the first button that runs as admin.' }
     if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'This one needs an admin PowerShell.'
     }
@@ -339,6 +354,7 @@ function Set-AdminTask([string]$What, [string]$To) {
     if ($To -eq 'off') {
         Remove-Item (Join-Path $home2 $file) -Force -ErrorAction SilentlyContinue
         if ($What -eq 'share') { Remove-Item (Join-Path $home2 'shared.json') -Force -ErrorAction SilentlyContinue }
+        if ($What -eq 'scripts') { Remove-Item (Join-Path $home2 'scripts'), (Join-Path $home2 'RunScript.*.old') -Recurse -Force -ErrorAction SilentlyContinue }
         if ((Test-Path $home2) -and -not (Get-ChildItem $home2)) { Remove-Item $home2 }
         $off
         return
@@ -419,6 +435,7 @@ switch ($Task) {
     'public'    { Invoke-Public $text }
     'autoupdate' { Set-AdminTask autoupdate $text }
     'share' { Set-AdminTask share $text }
+    'scripts' { Set-AdminTask scripts $text }
     'setup'     { if ($text -match '^demo\b\s*(.*)$') { Show-SetupDemo $Matches[1] } elseif ($text -notin '', 'beta', 'dev') { throw 'setup, setup beta, setup dev, or setup demo ...?' } else { Invoke-Setup $(if ($text) { $text } else { 'release' }) } }
     'send'      { if (-not $text) { throw 'send what? e.g. .\orbit.ps1 send ping' }; Connect-Helper $text 0 }
     'watch'     { Connect-Helper '' ([int]"0$text") }

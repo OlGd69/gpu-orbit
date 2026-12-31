@@ -9,7 +9,7 @@ All copies of the widget on one desktop look the same. Each desktop keeps its ow
 reports them here. With "syncDesktops" on (laptop.py's prefs), `shared` is the one look they all take over.
 The page itself is Orbit Setup's (--only here); the helper opens it once, at the first login to a desktop.
 """
-import configparser, glob, json, os, threading
+import configparser, glob, json, os, re, threading
 
 import laptop
 
@@ -17,7 +17,7 @@ LOOKS = os.path.join(laptop.DATA, "looks.json")
 PLASMA = os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc")
 ID = "org.oliver.gpuorbit"
 FONTS = os.path.realpath(os.path.expanduser("~/.local/share/fonts"))
-LOOK = {"menuLayout": str, "font": str, "fontWeight": int, "addedFonts": list, "keyboardSync": bool, "dgpuKeyboard": bool}
+LOOK = {"menuLayout": str, "font": str, "fontWeight": int, "addedFonts": list, "keyboardSync": bool, "dgpuKeyboard": bool, "scheme": str}
 NAMES = {"plasma": "Plasma", "gnome": "GNOME", "x-cinnamon": "Cinnamon", "cinnamon": "Cinnamon", "xfce": "Xfce", "mate": "MATE",
          "budgie": "Budgie", "lxqt": "LXQt", "cosmic": "COSMIC", "hyprland": "Hyprland", "sway": "Sway", "niri": "niri"}
 _lock = threading.RLock()
@@ -79,7 +79,7 @@ def plasma_look():
         v = {"menuLayout": raw.get("menuLayout", "").replace("\\\\", "\\"), "font": raw.get("font", "Google Sans Flex"),
              "addedFonts": [x for x in raw.get("addedFonts", "").split(",") if x],
              "keyboardSync": raw.get("keyboardSync", "true") == "true" and (raw.get("keyboardAsked") == "true" or not untried()),
-             "dgpuKeyboard": raw.get("dgpuKeyboard", "true") == "true"}
+             "dgpuKeyboard": raw.get("dgpuKeyboard", "true") == "true", "scheme": raw.get("scheme", "")}
         try:
             v["fontWeight"] = int(raw.get("fontWeight", 500))
         except ValueError:
@@ -94,11 +94,13 @@ def clean(v):
         return None
     out = {}
     for k, kind in LOOK.items():
-        x = v.get(k)
+        x = v.get(k, "" if k == "scheme" else None)          # (a look from before there were schemes)
         if isinstance(x, bool) != (kind is bool) or not isinstance(x, kind):
             return None
         out[k] = x
     if len(out["menuLayout"]) > 8000 or len(out["font"]) > 200 or not 100 <= out["fontWeight"] <= 1000:
+        return None
+    if not re.fullmatch(r"(#[0-9a-f]{6})?", out["scheme"]):
         return None
     if out["menuLayout"]:
         try:

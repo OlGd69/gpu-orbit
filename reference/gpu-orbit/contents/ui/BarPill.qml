@@ -8,7 +8,7 @@
 //  - crosshatch over the part past `overFrom` (lime darkened 45 %, 85 %, 30 % of a 6 px period, both
 //    diagonals), inside the fill; it appears by a front sweeping from the limit out to the value, and goes
 //    by its left edge wiping across to the value (900 ms, cubic in-out)
-//  - chevrons (">" bands, 8 px thick, 16 px apart, lime 20 %) from the value to `chevTo`, drifting right
+//  - chevrons (">" bands, 8 px thick, 16 px apart, chevColor 20 %) from the value to `chevTo`, drifting right
 //    20 px/s; fade in 400 ms once the fill has settled, out 250 ms; the limit end moves slowly (1100 ms sine)
 //  - text drawn twice: light on the track, dark inside the fill's clip, so the split is exactly at the
 //    fill's edge, mid-letter if need be (slider mode: lavender ink)
@@ -31,6 +31,7 @@ Rectangle {
     property real overFrom: -1            // hatch from here (%) up to the value; -1: none
     property bool charging: false         // chevrons from the value up to chevTo
     property real chevTo: 100
+    property color chevColor: "#b5dc5a"   // the bar's own colour, also while the fill is red
     property bool lavender: false         // slider mode ink
     property bool pulsing: false          // "Applying…": title and details pulse
     property bool pulseSub: false         // only the details pulse ("Stuck")
@@ -78,6 +79,8 @@ Rectangle {
     property int hover: -1                // detail piece under the pointer
     property real sweepDelay: 0           // set before the menu opens (the row's own timing)
     property real sweepMs: 480
+    property bool pulseSecond: false      // only the second detail pulses ("Release to set")
+    property bool plainSub: false         // the details in the tiles' weight; else the first one, a reading, stands out
     property bool textDimmed: false       // the confirm prompt covers the text row
     signal pressed(real x, real y, bool overDetail1)
     signal moved(real x)
@@ -336,11 +339,66 @@ Rectangle {
     // ---------------------------------------------------------------- pulse ("Applying…")
     property real pulseOp: 1
     SequentialAnimation on pulseOp {
-        running: (bp.pulsing || bp.pulseSub) && bp.ds > 0
+        running: (bp.pulsing || bp.pulseSub || bp.pulseSecond) && bp.ds > 0
         loops: Animation.Infinite
         NumberAnimation { to: 0.4; duration: 560; easing.type: Easing.InOutSine }
         NumberAnimation { to: 1; duration: 560; easing.type: Easing.InOutSine }
         onRunningChanged: if (!running) bp.pulseOp = 1
+    }
+
+    // ---------------------------------------------------------------- long text
+    // The menu's long-text rule (Scroller): a little smaller if that is enough (to 88 %), else it glides, between the same
+    // edges as in a tile. Worked out here once, so the light and the dark copy stay on top of each other.
+    readonly property real textX: 16 + 18 + 12
+    readonly property real textRoom: Math.max(1, barW - textX - 12)
+    function shrinkOf(w) { return w > textRoom && w * 0.88 <= textRoom ? textRoom / w : 1 }
+    readonly property real tShrink: shrinkOf(lightRow.titleW)
+    readonly property real dShrink: shrinkOf(lightRow.detailW)
+    readonly property real tOver: lightRow.titleW * tShrink - textRoom
+    readonly property real dOver: lightRow.detailW * dShrink - textRoom
+    property real tAt: 0                  // how far along the glide: 0 at the start, 1 at the end
+    property real dAt: 0
+    component Glide: SequentialAnimation {
+        id: gl
+        property string at
+        property real over: 0
+        readonly property real travel: Math.max(800, (over + 2) / 28 * 1000)
+        running: bp.menu !== null && bp.menu !== undefined && bp.menu.open && bp.ds > 0 && over > 1
+        loops: Animation.Infinite
+        onRunningChanged: if (!running) bp[at] = 0
+        PauseAnimation { duration: 1400 }
+        NumberAnimation { target: bp; property: gl.at; to: 1; duration: gl.travel; easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 1400 }
+        NumberAnimation { target: bp; property: gl.at; to: 0; duration: gl.travel; easing.type: Easing.InOutSine }
+    }
+    Glide { at: "tAt"; over: bp.tOver }
+    Glide { at: "dAt"; over: bp.dOver }
+    component Window: Item {              // one line of text, cut off softly at the tile's text edges when it glides
+        id: wi
+        default property alias line: hold.data
+        property real over: 0
+        property real at: 0
+        property color edge
+        width: bp.textRoom; height: hold.childrenRect.height
+        Item {
+            y: -6; width: parent.width; height: parent.height + 12      // room for the lines' slide up and down
+            clip: wi.over > 1
+            Item { id: hold; y: 6; x: wi.over > 1 ? -wi.at * (wi.over + 2) : 0 }
+            Rectangle {
+                visible: wi.over > 1; opacity: wi.at
+                y: 6; width: 14; height: wi.height
+                gradient: Gradient { orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: wi.edge }
+                    GradientStop { position: 1; color: Qt.rgba(wi.edge.r, wi.edge.g, wi.edge.b, 0) } }
+            }
+            Rectangle {
+                visible: wi.over > 1; opacity: 1 - wi.at
+                x: parent.width - 14; y: 6; width: 14; height: wi.height
+                gradient: Gradient { orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.rgba(wi.edge.r, wi.edge.g, wi.edge.b, 0) }
+                    GradientStop { position: 1; color: wi.edge } }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- drawing
@@ -355,6 +413,8 @@ Rectangle {
         property alias seg2: p4
         property alias dot0: p1
         property alias dot1: p3
+        property alias titleW: titleRow.implicitWidth
+        property alias detailW: detailsRow.implicitWidth
         function forceLayout() { detailsRow.forceLayout() }
         width: bp.barW; height: 56
         opacity: bp.textDimmed ? 0 : 1
@@ -382,68 +442,72 @@ Rectangle {
             strokePx: 1.5
         }
         Column {
-            x: 16 + 18 + 12
-            anchors.verticalCenter: parent.verticalCenter
+            x: bp.textX
+            y: Math.ceil((parent.height - height) / 2)      // the same pixel as a tile's text
             opacity: bp.pulsing ? bp.pulseOp : 1
-            Row {
-                id: titleRow
-                opacity: bp.tOp
-                transform: Translate { y: bp.tY }
-                Text {
-                    text: bp.say(bp.tCur)
-                    font.family: bp.menu ? bp.menu.textFont : ""
-                    font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: tr.titleCol
-                }
-                // the detail: widens from nothing, sliding in from the right and fading up
-                Item {
-                    id: tailBox
-                    visible: bp.tail !== "" && bp.tailE > 0.01 && !bp.compact
-                    readonly property real fullW: tailRow.implicitWidth
-                    width: fullW * bp.tailE; height: tailRow.implicitHeight
-                    clip: bp.tailE < 0.999                  // only while sliding: the sheen may spill past the word
-                    Row {
-                        id: tailRow
-                        x: 10 * (1 - bp.tailE)
-                        opacity: bp.tailE
-                        Text {
-                            text: "  \u00B7  " + bp.say(bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail)
-                                                   ? bp.tail.slice(0, bp.tail.length - bp.shimmerTail.length).replace(/[\s\u00B7]+$/, "") : bp.tail)
-                                  + (bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail) && bp.tail !== bp.shimmerTail ? "  \u00B7  " : "")
-                            font.family: bp.menu ? bp.menu.textFont : ""
-                            font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: tr.titleCol
-                        }
-                        // the rating word, with the glint (a bell-shaped band of a blue copy moving across the
-                        // letters) or, for slow charging, a breathing red glow
-                        Item {
-                            visible: bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail)
-                            width: tailText.implicitWidth; height: tailText.implicitHeight
+            Window {
+                over: bp.tOver; at: bp.tAt; edge: tr.bgCol
+                Row {
+                    id: titleRow
+                    scale: bp.tShrink; transformOrigin: Item.Left
+                    opacity: bp.tOp
+                    transform: Translate { y: bp.tY }
+                    Text {
+                        text: bp.say(bp.tCur)
+                        font.family: bp.menu ? bp.menu.textFont : ""
+                        font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: tr.titleCol
+                    }
+                    // the detail: widens from nothing, sliding in from the right and fading up
+                    Item {
+                        id: tailBox
+                        visible: bp.tail !== "" && bp.tailE > 0.01 && !bp.compact
+                        readonly property real fullW: tailRow.implicitWidth
+                        width: fullW * bp.tailE; height: tailRow.implicitHeight
+                        clip: bp.tailE < 0.999                  // only while sliding: the sheen may spill past the word
+                        Row {
+                            id: tailRow
+                            x: 10 * (1 - bp.tailE)
+                            opacity: bp.tailE
                             Text {
-                                id: tailText
-                                text: bp.say(bp.shimmerTail)
+                                text: "  \u00B7  " + bp.say(bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail)
+                                                       ? bp.tail.slice(0, bp.tail.length - bp.shimmerTail.length).replace(/[\s\u00B7]+$/, "") : bp.tail)
+                                      + (bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail) && bp.tail !== bp.shimmerTail ? "  \u00B7  " : "")
                                 font.family: bp.menu ? bp.menu.textFont : ""
                                 font.pixelSize: 14; font.weight: Font.DemiBold
-                                color: bp.warnCol(tr.titleCol, bp.warnOp)
+                                color: tr.titleCol
                             }
-                            // the glint: light passing over the letters only (never the background around them):
-                            // a white copy of the word shown through 20 thin slices whose strength follows a bell
-                            // curve, so it reads as one soft band moving along the word
-                            Repeater {
-                                model: 20
-                                Item {
-                                    required property int index
-                                    readonly property real u: Math.max(0, Math.min(1, (bp.glint + 0.4) / 1.8))
-                                    readonly property real cx: -20 + (tailText.implicitWidth + 40) * u
-                                    x: cx - 20 + index * 2; width: 2; height: tailText.implicitHeight
-                                    clip: true
-                                    visible: bp.glintOp > 0
-                                    opacity: bp.glintOp * 0.38 * Math.exp(-Math.pow((index - 9.5) / 5, 2))
-                                    Text {
-                                        x: -parent.x
-                                        text: bp.say(bp.shimmerTail)
-                                        font: tailText.font
-                                        color: "white"
+                            // the rating word, with the glint (a bell-shaped band of a blue copy moving across the
+                            // letters) or, for slow charging, a breathing red glow
+                            Item {
+                                visible: bp.shimmerTail !== "" && bp.tail.endsWith(bp.shimmerTail)
+                                width: tailText.implicitWidth; height: tailText.implicitHeight
+                                Text {
+                                    id: tailText
+                                    text: bp.say(bp.shimmerTail)
+                                    font.family: bp.menu ? bp.menu.textFont : ""
+                                    font.pixelSize: 14; font.weight: Font.DemiBold
+                                    color: bp.warnCol(tr.titleCol, bp.warnOp)
+                                }
+                                // the glint: light passing over the letters only (never the background around them):
+                                // a white copy of the word shown through 20 thin slices whose strength follows a bell
+                                // curve, so it reads as one soft band moving along the word
+                                Repeater {
+                                    model: 20
+                                    Item {
+                                        required property int index
+                                        readonly property real u: Math.max(0, Math.min(1, (bp.glint + 0.4) / 1.8))
+                                        readonly property real cx: -20 + (tailText.implicitWidth + 40) * u
+                                        x: cx - 20 + index * 2; width: 2; height: tailText.implicitHeight
+                                        clip: true
+                                        visible: bp.glintOp > 0
+                                        opacity: bp.glintOp * 0.38 * Math.exp(-Math.pow((index - 9.5) / 5, 2))
+                                        Text {
+                                            x: -parent.x
+                                            text: bp.say(bp.shimmerTail)
+                                            font: tailText.font
+                                            color: "white"
+                                        }
                                     }
                                 }
                             }
@@ -451,43 +515,48 @@ Rectangle {
                     }
                 }
             }
-            Row {
-                id: detailsRow
-                opacity: bp.pulseSub && !bp.pulsing ? bp.pulseOp : 1
-                Item {
-                    id: p0
-                    visible: bp.dCur[0] !== ""
-                    width: Math.max(t0.implicitWidth, bp.hover === 0 ? bp.minW[0] : 0); height: t0.implicitHeight
-                    Text { id: t0; text: bp.say(bp.dCur[0]); opacity: bp.s0op; x: bp.s0dx; y: bp.s0y
-                           font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: Font.DemiBold; color: tr.detailCol }
-                }
-                Item {
-                    id: p1
-                    visible: bp.dCur[1] !== ""
-                    width: dt0.implicitWidth + 14; height: dt0.implicitHeight
-                    Text { id: dt0; x: 7 + bp.d0dx; text: "\u00B7"; opacity: bp.d0op
-                           font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: Font.Medium; color: tr.detailCol }
-                }
-                Item {
-                    id: p2
-                    visible: bp.dCur[1] !== ""
-                    width: Math.max(t1.implicitWidth, bp.hover === 1 ? bp.minW[1] : 0); height: t1.implicitHeight
-                    Text { id: t1; text: bp.say(bp.dCur[1]); opacity: bp.s1op; x: bp.s1dx; y: bp.s1y
-                           font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: Font.Medium; color: bp.warnCol(tr.detailCol, bp.drainOp) }
-                }
-                Item {
-                    id: p3
-                    visible: bp.dCur[2] !== ""
-                    width: dt1.implicitWidth + 14; height: dt1.implicitHeight
-                    Text { id: dt1; x: 7 + bp.d1dx; text: "\u00B7"; opacity: bp.d1op
-                           font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: Font.Medium; color: tr.detailCol }
-                }
-                Item {
-                    id: p4
-                    visible: bp.dCur[2] !== ""
-                    width: Math.max(t2.implicitWidth, bp.hover === 2 ? bp.minW[2] : 0); height: t2.implicitHeight
-                    Text { id: t2; text: bp.say(bp.dCur[2]); opacity: bp.s2op; x: bp.s2dx; y: bp.s2y
-                           font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: Font.Medium; color: tr.detailCol }
+            Window {
+                over: bp.dOver; at: bp.dAt; edge: tr.bgCol
+                Row {
+                    id: detailsRow
+                    scale: bp.dShrink; transformOrigin: Item.Left
+                    opacity: bp.pulseSub && !bp.pulsing ? bp.pulseOp : 1
+                    Item {
+                        id: p0
+                        visible: bp.dCur[0] !== ""
+                        width: Math.max(t0.implicitWidth, bp.hover === 0 ? bp.minW[0] : 0); height: t0.implicitHeight
+                        Text { id: t0; text: bp.say(bp.dCur[0]); opacity: bp.s0op; x: bp.s0dx; y: bp.s0y
+                               font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: bp.plainSub ? Font.Normal : Font.DemiBold; color: tr.detailCol }
+                    }
+                    Item {
+                        id: p1
+                        visible: bp.dCur[1] !== ""
+                        width: dt0.implicitWidth + 14; height: dt0.implicitHeight
+                        Text { id: dt0; x: 7 + bp.d0dx; text: "\u00B7"; opacity: bp.d0op
+                               font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: bp.plainSub ? Font.Normal : Font.Medium; color: tr.detailCol }
+                    }
+                    Item {
+                        id: p2
+                        opacity: bp.pulseSecond && !bp.pulsing && !bp.pulseSub ? bp.pulseOp : 1
+                        visible: bp.dCur[1] !== ""
+                        width: Math.max(t1.implicitWidth, bp.hover === 1 ? bp.minW[1] : 0); height: t1.implicitHeight
+                        Text { id: t1; text: bp.say(bp.dCur[1]); opacity: bp.s1op; x: bp.s1dx; y: bp.s1y
+                               font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: bp.plainSub ? Font.Normal : Font.Medium; color: bp.warnCol(tr.detailCol, bp.drainOp) }
+                    }
+                    Item {
+                        id: p3
+                        visible: bp.dCur[2] !== ""
+                        width: dt1.implicitWidth + 14; height: dt1.implicitHeight
+                        Text { id: dt1; x: 7 + bp.d1dx; text: "\u00B7"; opacity: bp.d1op
+                               font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: bp.plainSub ? Font.Normal : Font.Medium; color: tr.detailCol }
+                    }
+                    Item {
+                        id: p4
+                        visible: bp.dCur[2] !== ""
+                        width: Math.max(t2.implicitWidth, bp.hover === 2 ? bp.minW[2] : 0); height: t2.implicitHeight
+                        Text { id: t2; text: bp.say(bp.dCur[2]); opacity: bp.s2op; x: bp.s2dx; y: bp.s2y
+                               font.family: bp.menu ? bp.menu.textFont : ""; font.pixelSize: 12; font.weight: bp.plainSub ? Font.Normal : Font.Medium; color: tr.detailCol }
+                    }
                 }
             }
         }
@@ -547,6 +616,7 @@ Rectangle {
             }
             // dark copy of the text, trimmed by the fill's edge
             TextRow {
+                visible: fillClip.width > 0.5
                 iconCol: bp.lavender ? bp.menu.cTextOn : bp.menu.cInk
                 bgCol: bp.fillColor
                 titleCol: iconCol
@@ -567,7 +637,7 @@ Rectangle {
                 onPaint: {
                     const g = getContext("2d")
                     g.reset()
-                    g.fillStyle = Qt.rgba(0xb5 / 255, 0xdc / 255, 0x5a / 255, 0.2)
+                    g.fillStyle = Qt.rgba(bp.chevColor.r, bp.chevColor.g, bp.chevColor.b, 0.2)
                     for (let x = 0; x < width; x += 16) {
                         g.beginPath()
                         g.moveTo(x, 0); g.lineTo(x + 8, 0); g.lineTo(x + 22, 28); g.lineTo(x + 8, 56); g.lineTo(x, 56); g.lineTo(x + 14, 28)

@@ -11,20 +11,27 @@ This is a beta. I've only tested it on my own laptop, a 2025 Zephyrus G14 (GA403
 
 <p align="center"><img src="docs/menu.png" width="560" alt="The menu with its settings open"></p>
 
-The dot in the middle and the text show the GPU mode: Eco, Hybrid or Ultimate. The ring around it shows the power profile.
+The dot in the middle and the text show the GPU mode: Eco, Hybrid or Ultimate. The ring around it shows the power profile. For a custom profile it turns into three dots.
+The dot is filled while the dGPU is running and an outline when it isn't.
 The line under the text is power draw. It's green when charging, orange on battery and white when plugged in but not charging. If a change needs a
 restart, a restart symbol shows up next to the text.
 
+If the fan or temperature readings fail, a red warning shows on the widget and in the menu, with a link to ASUS's steps for resetting the controller behind them.
+
 Left click opens the menu and right click opens G-Helper. In the menu you can:
 
-- switch GPU mode and power profile on the fly.
+- switch GPU mode and power profile on the fly (on Windows also to the first two custom profiles in G-Helper)
 - turn on Optimized, which uses Eco on battery and Hybrid when plugged in
 - see battery health, charging speed and time left, and set a charge limit by clicking it
 - have the keyboard flash in the new mode's colour when you switch
 - toggle Fn Lock
 - install app or system updates from a variety of sources.
 
-The pencil lets you move or hide tiles. The gear has the settings, including font, language and where the widget sits on the taskbar.
+The pencil lets you move or hide tiles, and add your own: a button that runs a script (.ps1, .cmd or .bat on Windows, .sh or .py on Linux) or opens a program.
+With "Run as admin" the system asks once, when you add it, and not at every click. Its icon can be your own picture (.png, .jpg, .svg, .ico) or that of a program.
+To remove one, right-click it among the hidden tiles or drag it onto the trash can.
+
+The gear has the settings, including colour scheme, font, language and where the widget sits on the taskbar.
 
 It's translated into German, French, Spanish, Portuguese, Chinese (Simplified and Traditional), Japanese and Turkish. The translations are by machine
 and haven't been checked, so please help me out if there's an issue.
@@ -76,6 +83,7 @@ Orbit comes with no warranty. Most of what it does is easy to undo:
 | Charge limit | Set it back to 100% before you remove Orbit, or in G-Helper |
 | Eco | Pick Hybrid, or Standard in G-Helper, and restart if it asks |
 | Ultimate (MUX) | Pick Hybrid, or Standard in G-Helper, and restart |
+| Scripts you add yourself | They can do anything you can, and with "Run as admin" anything on the PC. Edit mode > the pencil on the tile > Remove, or drag it onto the trash can |
 | The widget in the Windows taskbar | See [Problems](#problems) |
 
 Ultimate is the same switch G-Helper uses. If you dual boot, it applies to both systems.

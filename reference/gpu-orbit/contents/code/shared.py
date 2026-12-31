@@ -445,7 +445,8 @@ class Shared:
         note = load(DUAL, {})
         w = (self.esp_status or {}).get("windows") if isinstance(getattr(self, "esp_status", None), dict) else None
         return {"wants": bool(note.get("wants")), "state": note.get("state", ""),
-                "windows": (w or {}).get("state", "") if w is not None else ("" if self.esp_seen else None)}
+                "windows": (w or {}).get("state", "") if w is not None else ("" if self.esp_seen else None),
+                "windowsOff": (w or {}).get("wants") is False}
 
     def tick(self, bat):
         now = time.monotonic()

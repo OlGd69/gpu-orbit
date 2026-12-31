@@ -17,7 +17,7 @@ sealed class Engine
 {
     // keyboard colours (punchier than the panel's), as in main.qml
     public static string LedMode(string m) => m == "eco" ? "ffffff" : m == "ultimate" ? "8a4dff" : "ffc400";
-    public static string LedProfile(int p) => p == 0 ? "9cff2e" : p == 2 ? "ff1a1a" : "00e5ff";
+    public static string LedProfile(int p) => p > 2 ? (p % 2 == 1 ? "ff2e9a" : "2b5cff") : p == 0 ? "9cff2e" : p == 2 ? "ff1a1a" : "00e5ff";   // custom ones have their own two, in turn
     public const string LedBurnt = "ff7a00";
     public const string LedFail = "ff1a1a";
     static bool CrossesMux(string a, string b) => (a == "ultimate") != (b == "ultimate");
@@ -34,7 +34,9 @@ sealed class Engine
     public bool DgpuAwake { get; private set; }
     /// <summary>Known to be absent or asleep.</summary>
     public bool DgpuOff => Ready && !DgpuAwake && !dgpuUnknown;
-    public int Profile { get; private set; } = 1;
+    public int Profile { get; private set; } = 1;            // 0 Silent, 1 Balanced, 2 Turbo; of a custom mode, the one it is based on
+    public int ProfileId { get; private set; } = 1;          // the same, or a custom mode's number (3 and up)
+    List<GhConfig.CustomMode> customs = new();
     public bool Auto { get; private set; }
     public int BootedMux { get; private set; } = 1;
     public bool Ready { get; private set; }
@@ -115,15 +117,20 @@ sealed class Engine
                 ["pending"] = Pending,
                 ["awake"] = DgpuAwake,
                 ["profile"] = Profile,
+                ["profileId"] = ProfileId,
+                ["customs"] = string.Join(",", customs.Select(c => c.Id)),
+                ["custom"] = new JsonObject(customs.Select(c => KeyValuePair.Create(c.Id.ToString(), (JsonNode?)new JsonObject { ["name"] = c.Name, ["direct"] = c.Direct }))),
                 ["auto"] = Auto,
                 ["optPending"] = store.Optimized && BootedMux == 0 && store.MuxQueued == 1,   // Optimized queued with Hybrid
                 ["switching"] = expectGpu,       // a requested live switch still on its way ("" if none)
-                ["switchingProfile"] = expectProfile,   // requested profile (0 Silent, 1 Balanced, 2 Turbo) not landed yet, else -1
+                ["switchingProfile"] = expectProfile < 0 ? -1 : RingOf(expectProfile),   // requested profile (0 Silent, 1 Balanced, 2 Turbo) not landed yet, else -1
+                ["switchingId"] = expectProfile,        // the same as a profileId
                 ["kbSync"] = store.Lights,
                 ["dgpuKbd"] = store.DgpuKeyboard,
                 ["fnLock"] = FnLock ? 1 : 0,
                 ["fnBusy"] = GpuOrbit.FnLock.Applying,
                 ["issues"] = Issues,
+                ["cooling"] = Cooling.Fault,
                 ["settingsLost"] = cfg.Unreadable,       // profile, Fn Lock, Optimized and charge limit aren't known
                 ["dgpuLost"] = dgpuUnknown && (DateTime.UtcNow - dgpuUnknownSince).TotalSeconds >= 15,
             };
@@ -175,11 +182,12 @@ sealed class Engine
 
         // ---- profile ring (not queued) + keyboard wake ----
         bool known = cfg.Json != null;                       // else these would be defaults, not readings
-        int np = known ? cfg.Profile : Profile;
-        bool newProfile = Ready && np != Profile;
-        if (newProfile) kbd("once " + LedProfile(np));
-        Profile = np;
-        if (newProfile && Mode == "igpu") Play(new JsonObject { ["kind"] = "profile", ["to"] = np, ["kbd"] = "" });   // it is the label there
+        int np = known ? cfg.Profile : Profile, id = known ? cfg.ProfileId : ProfileId;
+        if (known) customs = cfg.Customs();
+        bool newProfile = Ready && id != ProfileId;
+        if (newProfile) kbd("once " + LedProfile(id));
+        (Profile, ProfileId) = (np, id);
+        if (newProfile && Mode == "igpu") Play(new JsonObject { ["kind"] = "profile", ["to"] = np, ["id"] = id, ["kbd"] = "" });   // it is the label there
         int kb = cfg.KeyboardBrightness(ac);
         if (Ready && lastKbBright == 0 && kb > 0) kbd("wake");
         lastKbBright = kb;
@@ -436,29 +444,39 @@ sealed class Engine
     //      moment; "switching" until performance_mode shows the target, "failed" after 12 s ----
     int expectProfile = -1;
     DateTime expectProfileDeadline;
-    static readonly string[] ProfileNames = { "Silent", "Balanced", "Turbo" };
+    string ProfileName(int id) => id switch { 0 => "Silent", 1 => "Balanced", 2 => "Turbo", _ => customs.Find(c => c.Id == id)?.Name ?? "Custom" };
+    int RingOf(int id) => id <= 2 ? id : customs.Find(c => c.Id == id)?.Base ?? 1;
 
-    public void ExpectProfile(int target)
+    /// <summary>"silent", "balanced", "turbo", or the number of a custom mode.</summary>
+    public string SetProfile(string what)
     {
+        int id = what switch { "silent" => 0, "balanced" => 1, "turbo" => 2, _ => int.TryParse(what, out int n) && n > 2 ? n : -1 };
+        if (id < 0) return "unknown profile " + what;
+        string r;
         lock (gate)
         {
-            if (target is < 0 or > 2) return;
-            expectProfile = target;
-            expectProfileDeadline = DateTime.UtcNow.AddSeconds(12);
-            Log.Info($"profile requested: {ProfileNames[target]}");
+            r = GHelper.SetProfile(id, cfg);
+            if (r == "sent")
+            {
+                expectProfile = id;
+                expectProfileDeadline = DateTime.UtcNow.AddSeconds(12);
+                Log.Info($"profile requested: {ProfileName(id)}");
+            }
+            else Log.Info($"profile {what}: {r}");
         }
-        PublishIfChanged();
+        if (r == "sent") PublishIfChanged(); else ForcePublish();
+        return r;
     }
 
     void CheckExpectProfile()
     {
         if (expectProfile < 0) return;
-        if (Profile == expectProfile) { Log.Info($"profile landed: {ProfileNames[Profile]}"); expectProfile = -1; return; }
+        if (ProfileId == expectProfile) { Log.Info($"profile landed: {ProfileName(ProfileId)}"); expectProfile = -1; return; }
         if (DateTime.UtcNow <= expectProfileDeadline) return;
-        Log.Warn($"profile {ProfileNames[expectProfile]} failed (timeout)");
+        Log.Warn($"profile {ProfileName(expectProfile)} failed (timeout)");
         Play(new JsonObject
         {
-            ["kind"] = "failed", ["to"] = Mode, ["name"] = ProfileNames[expectProfile], ["why"] = "timeout",
+            ["kind"] = "failed", ["to"] = Mode, ["name"] = ProfileName(expectProfile), ["why"] = "timeout",
             ["kbd"] = "cancel " + LedFail,
         });
         expectProfile = -1;

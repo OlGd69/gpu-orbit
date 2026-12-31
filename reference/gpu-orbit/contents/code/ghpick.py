@@ -5,6 +5,7 @@ G-Helper keeps the last mode it was told here ("gpu_mode" in ~/.config/ghelper/c
 After a pick on Windows that is out of date, and the laptop runs in Windows' mode already, as the firmware remembers it:
   saved Eco, running Hybrid     G-Helper schedules Eco for the next start and says so, until Orbit asks it for Hybrid
   saved Standard, running Eco   G-Helper turns the dGPU on again, and Eco then needs another restart
+  saved Ultimate, running Eco   the same, and it queues Ultimate in the firmware on top
 So ghelper-notray.sh runs this first. It only ever makes the saved mode say what is running (gpusync.to_save): with anything
 else to do, or anything it can't read, it leaves the file alone and gpusync.py asks G-Helper as usual, once it is up.
 
@@ -66,8 +67,10 @@ def run(look=False):
     with open(shared.GHELPER, encoding="utf-8") as f:
         c = json.load(f)
     saved = c.get("gpu_mode")
-    if saved not in ("eco", "standard"):
+    if saved not in ("eco", "standard", "ultimate"):
         return why(f"G-Helper has '{saved}' saved")
+    if saved == "ultimate" and "1" in (p[8], p[10]):
+        return why("Ultimate was picked since this start and waits for the next")
     auto = c.get("gpu_auto") in (1, "1", True)
     live = gpusync.running(p[5], p[7], p[14] == "1")
     s = shared.Shared()
@@ -97,7 +100,7 @@ def test():
     text = '{\r\n  "gpu_mode_note": "x",\r\n  "gpu_auto": %d,\n  "gpu_mode" : "%s",\n  "name": "\u00e9 \\u00e9",\n  "charge_limit": 80\n}'
     bad = 0
 
-    def one(name, want, live="hybrid", saved="eco", win=("hybrid", 6), mine=("eco", 5, "eco"), auto=0, up=False, late=False, wants=True, dual=True, raw=None, error=""):
+    def one(name, want, live="hybrid", saved="eco", win=("hybrid", 6), mine=("eco", 5, "eco"), auto=0, up=False, late=False, queued=False, wants=True, dual=True, raw=None, error=""):
         nonlocal bad
         before = (raw if raw is not None else text % (auto, saved)).encode()
         with open(shared.GHELPER, "wb") as f:
@@ -111,6 +114,7 @@ def test():
             shared.save(shared.DUAL, {"state": "installed", "wants": wants})
         p = [""] * 21
         p[5], p[7], p[14], p[17] = "0" if live == "ultimate" else "1", "1" if live == "eco" else "0", "0" if live == "eco" else "1", "1" if up else "0"
+        p[8] = "1" if queued else "0"
         helper.state_line = lambda: "|".join(p)
         helper.ghelper_running = lambda: up or late
         shared.Shared.esp_ask = lambda self, linux=None, wait=20: {"error": error, "windows": {"gpu": win[0], "gpuRev": win[1]} if win else None}
@@ -136,7 +140,12 @@ def test():
         one("the laptop doesn't run in Windows' pick", "", live="eco", saved="eco")
         one("Eco picked there, Hybrid running, Eco saved", "", win=("eco", 6))
         one("Ultimate running", "", live="ultimate")
-        one("Ultimate saved", "", saved="ultimate")
+        one("Eco picked on Windows, Ultimate saved here", "eco", live="eco", saved="ultimate", win=("eco", 45), mine=("", 44, "ultimate"))
+        one("the same, Ultimate not noted here", "eco", live="eco", saved="ultimate", win=("eco", 45), mine=("hybrid", 44, "hybrid"))
+        one("Hybrid picked on Windows, Ultimate saved here", "standard", saved="ultimate", mine=("", 5, "ultimate"))
+        one("Ultimate saved and queued since this start", "", saved="ultimate", mine=("", 5, "ultimate"), queued=True)
+        one("Ultimate saved, Windows' pick no newer", "", saved="ultimate", win=("hybrid", 5), mine=("", 5, "ultimate"))
+        one("Ultimate saved, Windows picked something else than runs", "", live="hybrid", saved="ultimate", win=("eco", 6))
         one("Optimized on", "", auto=1)
         one("Optimized saved as the mode", "", saved="optimized")
         one("picked here since it was last looked at", "", mine=("hybrid", 5, "hybrid"))

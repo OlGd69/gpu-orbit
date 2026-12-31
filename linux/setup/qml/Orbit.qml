@@ -48,7 +48,7 @@ Canvas {
     }
     function profile(p, ms) { filled(p + 1, profileColors[p], ms === undefined ? 1300 : ms, 0) }
     function mode(m, h, ms) {
-        ma.stop(); _m = { k0: core, k1: m, c0: dot, c1: modeColors[m], h0: hollow, h1: h || 0 }
+        ma.stop(); _m = { k0: core, k1: m, c0: dot, c1: modeColors[m], h0: hollow, h1: h === undefined ? (m === 0 ? 1 : 0) : h }
         ma.duration = ms === undefined ? 1200 : ms; mt = 0; ma.start()
     }
     function turn() { if (!busyA.running) sa.restart() }

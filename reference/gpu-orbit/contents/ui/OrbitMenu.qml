@@ -36,8 +36,8 @@ PlasmaCore.Dialog {
     property Item cardAnchor: Item {
         parent: dlg.anchorItem
         width: dlg.anchorItem ? dlg.anchorItem.width : 0
-        height: dlg.stageH
-        y: dlg.anchorItem ? dlg.anchorItem.height - dlg.stageH : 0
+        height: dlg.stageH * dlg.fitTo
+        y: dlg.anchorItem ? dlg.anchorItem.height - height : 0
     }
     readonly property real ds: Kirigami.Units.longDuration > 0 ? 1 : 0
     readonly property real gap: 10
@@ -48,8 +48,8 @@ PlasmaCore.Dialog {
     readonly property color cInk: "#1b1b1f"
     readonly property color cCard: Qt.rgba(0x1c / 255, 0x1b / 255, 0x1f / 255, 0.98)
     readonly property color cTileOff: "#2b2930"
-    readonly property color cTileOn: "#d0bcff"
-    readonly property color cTextOn: "#381e72"
+    readonly property color cTileOn: orbit ? orbit.scheme.on : "#d0bcff"        // the colour scheme
+    readonly property color cTextOn: orbit ? orbit.scheme.ink : "#381e72"
     readonly property color cTextOff: "#e6e1e5"
     readonly property color cSubOff: "#cac4d0"
     readonly property string iconFont: "Material Symbols Rounded"
@@ -91,7 +91,9 @@ PlasmaCore.Dialog {
     }
     function close() {
         if (!visible || closing) return
+        returned = false; backT.stop(); stayTill = 0
         if (editing) { editing = false; saveLayout() }
+        gpuApply(); profApply()
         open = false
         openAnim.stop()
         // the pad and the settings card stay as they are and close with the card (see closeAnim)
@@ -132,22 +134,27 @@ PlasmaCore.Dialog {
     // Plasma places them as it places the card, from the panel's edge, using a stand-in item beside the widget as their visual
     // parent: KWin then treats all three windows alike, so their edges on the panel's side meet (it moved the card 5 px
     // and not the side windows when these were placed by position). Each side window has the card's own margins.
-    property Item sideAnchor: Item { parent: dlg.anchorItem; width: dlg.cardW + dlg.padGap; height: dlg.anchorItem ? dlg.anchorItem.height : 0 }
+    // They have no edge of their own (Floating): given the panel's, KWin slides them in from there instead of from the menu's side.
+    // Plasma then puts them right below the stand-in, so that ends where the window is to begin
+    component Stand: Item { parent: dlg.anchorItem; width: dlg.cardW + dlg.padGap; height: dlg.anchorItem ? dlg.anchorItem.height : 0 }
+    property Item sideAnchor: Stand {}
+    property Item setAnchor: Stand {}
     function placeSides() {
         if (!visible || !anchorItem) return
         const sx = orbit && orbit.screenW > 0 ? orbit.screenX : -1e6
         const sw = orbit && orbit.screenW > 0 ? orbit.screenW : 2e6
-        const left = x + cardX - (cardW + padGap)
+        const cX = x + cardX * fitTo, cE = cX + cardW * fitTo           // the card's sides, as drawn
+        const left = cX - (cardW + padGap)
         if (sideways) {
             sideRight = fromLeft
-            const sxn = Math.round(sideRight ? x + cardX + cardW : left)
+            const sxn = Math.round(sideRight ? cE : left)
             const top = orbit && orbit.screenH > 0 ? orbit.screenY : -1e6
             const bottom = orbit && orbit.screenH > 0 ? orbit.screenY + orbit.screenH : 2e6
             for (const d of [padDlg, setDlg]) {
                 if (d.visualParent) d.visualParent = null
                 // bottoms level with the card's (the widget's foot); one too tall for the room above goes down as far as it must
                 const h = d.mainItem.height
-                const sy = Math.round(Math.max(top, Math.min(bottom - h, y + card.height - h)))
+                const sy = Math.round(Math.max(top, Math.min(bottom - h, y + height - h)))
                 if (d.x !== sxn) d.x = sxn
                 if (d.y !== sy) d.y = sy
             }
@@ -158,12 +165,14 @@ PlasmaCore.Dialog {
             if (line !== sideLog) { sideLog = line; sideLogT.restart() }
             return
         }
-        sideRight = left < sx && x + cardX + cardW + padGap + cardW <= sx + sw
-        const nx = Math.round(sideRight ? x + cardX + cardW : left)
-        const ax = Math.round(nx - anchorItem.mapToGlobal(0, 0).x)
-        if (sideAnchor.x !== ax) {
-            sideAnchor.x = ax
-            for (const d of [padDlg, setDlg]) if (d.visible) { d.visualParent = null; d.visualParent = sideAnchor }
+        sideRight = left < sx && cE + padGap + cardW <= sx + sw
+        const nx = Math.round(sideRight ? cE : left)
+        const ag = anchorItem.mapToGlobal(0, 0), ax = Math.round(nx - ag.x)
+        for (const [d, st] of [[padDlg, sideAnchor], [setDlg, setAnchor]]) {
+            const ay = fromTop ? 0 : Math.round(y + height - d.mainItem.height - st.height - ag.y)
+            if (st.x === ax && st.y === ay) continue
+            st.x = ax; st.y = ay
+            if (d.visible) { d.visualParent = null; d.visualParent = st }
         }
         // where the widget thinks things are, to compare with KWin's own figures (one line per change)
         const line = "menu " + x + "," + y + " " + width + "x" + height + " margins " + (dlg.margins ? dlg.margins.top + "/" + dlg.margins.bottom : "-")
@@ -178,6 +187,8 @@ PlasmaCore.Dialog {
     onYChanged: Qt.callLater(placeSides)
     onCardHChanged: Qt.callLater(placeSides)
     onPadHChanged: Qt.callLater(placeSides)
+    onPadWinHChanged: Qt.callLater(placeSides)
+    onFitToChanged: Qt.callLater(placeSides)
     property Timer sideCheck: Timer { interval: 60; onTriggered: dlg.placeSides() }      // once more, after the window maps
     signal rowsAppear()
     function playOpen() {
@@ -196,7 +207,7 @@ PlasmaCore.Dialog {
             b.openSweep()
         }
     }
-    onActiveChanged: if (!active && open) focusT.restart()      // light dismiss, still animated
+    onActiveChanged: { settleFocus(); if (!active && open) focusT.restart() }     // light dismiss, still animated
 
 
     // ---------------------------------------------------------------- tiles model
@@ -241,6 +252,16 @@ PlasmaCore.Dialog {
                        sub: toggle ? (it.checked ? "On" : "Off") : ghSubFor(it.label),
                        on: toggle && it.checked === true, en: it.enabled, ghId: it.id, ghLabel: it.label })
         }
+        for (const t of out) Object.assign(t, { tone: "", pulse: false })
+        // the user's own buttons: Run | Confirm? | Running… (a click: Stop?) | Done | Failed · Show log
+        for (const b of (orbit.scripts ? orbit.scripts.items : [])) {
+            const key = "s:" + b.id, run = b.phase === "run", bad = b.phase === "failed" || b.phase === "gone", arm = armed === key
+            out.push({ key: key, icon: b.icon, title: b.name,
+                       sub: arm ? (run ? "Stop?" : "Confirm?") : run ? "Running\u2026" : b.phase === "done" ? "Done" : b.phase === "gone" ? "File not found"
+                          : bad ? tr("Failed") + " \u00B7 " + tr("Show log") : b.admin ? "Run as admin" : "Run",
+                       on: b.color === "" || run || b.phase === "done", en: orbit.hubOk, ghId: -1, ghLabel: "",
+                       tone: bad ? "#ff5c60" : b.color === "none" ? "" : b.color, pulse: run || arm })
+        }
         return out
     }
     function syncTiles() {
@@ -255,10 +276,27 @@ PlasmaCore.Dialog {
             return
         }
         for (let i = 0; i < list.length; i++)
-            for (const k of ["icon", "title", "sub", "on", "en", "ghId", "ghLabel"])
+            for (const k of ["icon", "title", "sub", "on", "en", "ghId", "ghLabel", "tone", "pulse"])
                 if (tileModel.get(i)[k] !== list[i][k]) tileModel.setProperty(i, k, list[i][k])
     }
+    property string armed: ""         // one of the user's buttons that asks "Confirm?" or "Stop?", for 4 s
+    property Timer armT: Timer { interval: 4000; onTriggered: { dlg.armed = ""; dlg.syncTiles() } }
+    function ownClicked(key) {
+        const b = orbit.scripts ? orbit.scripts.items.find(x => "s:" + x.id === key) : null
+        if (!b || b.phase === "done") return
+        const run = b.phase === "run"
+        if (b.phase === "failed") { orbit.scriptAsk({ "do": "log", id: b.id }); close(); return }      // what it said
+        if ((run || b.ask) && armed !== key) { armed = key; armT.restart(); syncTiles(); return }
+        armed = ""; armT.stop(); syncTiles()
+        orbit.scriptAsk({ "do": run ? "stop" : "run", id: b.id })
+    }
+    function dropKey(k) {              // a button of the user's is gone for good
+        layoutShown = layoutShown.filter(x => x !== k); layoutSpare = layoutSpare.filter(x => x !== k)
+        const z = Object.assign({}, sizes); delete z[k]; sizes = z
+        saveLayout()
+    }
     function tileClicked(key, ghId, ghLabel) {
+        if (key.indexOf("s:") === 0) { ownClicked(key); return }
         if (key === "kb") orbit.setKeyboardSync(!orbit.kbSync)
         else if (key === "flash") orbit.setDgpuKeyboard(!orbit.dgpuKbd)
         else if (key === "open") { close(); orbit.openHelper() }
@@ -272,36 +310,67 @@ PlasmaCore.Dialog {
     // ---------------------------------------------------------------- pills
     readonly property var gpuOrder: ["eco", "hybrid", "ultimate"]
     readonly property var gpuPrefix: ({ eco: "GPU: Eco", hybrid: "GPU: Standard", ultimate: "GPU: Ultimate" })
-    // shown: what was just requested, else what's queued, else what's running
-    readonly property string gpuShown: orbit ? (orbit.reqGpu || orbit.pending || orbit.mode) : "hybrid"
+    // Steps wait: the arrows move a pick, shown at once but applied only when no other step has followed for 0.7 s (or as
+    // the menu closes), so stepping past a mode never switches to it. Back where it began, nothing is sent.
+    readonly property int pickMs: 700
+    property string gpuPick: ""      // "" none
+    property int profPick: -1        // -1 none
+    // without a pick: what was just requested, else what's queued, else what's running
+    readonly property string gpuBase: orbit ? (orbit.reqGpu || orbit.pending || orbit.mode) : "hybrid"
+    readonly property string gpuShown: gpuPick || gpuBase
+    // picked or on its way: stripes and a pulse until it is there. For what needs a restart (or a logout) that is until it is
+    // queued, and for taking that back until it no longer is; only then does the small line say "After reboot" or "GPU mode"
+    readonly property bool gpuGoing: !!orbit && (gpuPick !== "" || orbit.reqGpu !== "")
+    // (as properties: Plasma's Dialog takes nothing but items as children)
+    readonly property Timer gpuPickT: Timer { interval: dlg.pickMs; onTriggered: dlg.gpuApply() }
+    readonly property Timer profPickT: Timer { interval: dlg.pickMs; onTriggered: dlg.profApply() }
     // One step from the shown mode. Arrows are disabled only at the ends of the row or when G-Helper has
     // the entry disabled, never because of the current GPU mode: what can't apply live goes through the
     // reboot flow (e.g. Ultimate -> Hybrid -> Eco queues for the next boot).
+    function gpuEntry(t) {    // the G-Helper entry for that mode, or null
+        const e = t ? ghEntry(gpuPrefix[t]) : null
+        return e && e.enabled ? e : null
+    }
     function gpuTarget(dir) {
         const i = gpuOrder.indexOf(gpuShown) + dir
         return i < 0 || i >= gpuOrder.length ? "" : gpuOrder[i]
     }
-    function gpuStep(dir) {   // the G-Helper entry for that step, or null
+    function gpuStep(dir) { return gpuEntry(gpuTarget(dir)) }
+    function gpuGo(dir) {
+        if (!gpuStep(dir)) return
         const t = gpuTarget(dir)
-        if (!t) return null
-        const e = ghEntry(gpuPrefix[t])
-        return e && e.enabled ? e : null
+        gpuPick = t === gpuBase ? "" : t
+        if (gpuPick) gpuPickT.restart(); else gpuPickT.stop()
     }
-    function gpuGo(dir) { const e = gpuStep(dir); if (e) orbit.requestGpu(gpuTarget(dir), e) }
+    function gpuApply() {
+        gpuPickT.stop()
+        const t = gpuPick
+        if (!t) return
+        if (t !== gpuBase && orbit.reqGpu === "") orbit.requestGpu(t, gpuEntry(t))    // the request shows it from here on
+        gpuPick = ""
+    }
     readonly property var profNames: ["Silent", "Balanced", "Turbo"]
-    readonly property int profShown: orbit ? (orbit.reqProfile >= 0 ? orbit.reqProfile : orbit.profile) : 1
-    function profGo(dir) {
-        const e = profStep(dir)
-        if (!e) return
-        const t = profShown + dir
-        profPill.stripesStart(profileColor(profShown), profileColor(t))
-        orbit.requestProfile(t, e)
-    }
-    function profStep(dir) {
-        const i = profShown + dir
+    readonly property int profBase: orbit ? (orbit.reqProfile >= 0 ? orbit.reqProfile : orbit.profile) : 1
+    readonly property int profShown: profPick >= 0 ? profPick : profBase
+    readonly property bool profGoing: !!orbit && (profPick >= 0 || orbit.reqProfile >= 0)
+    function profEntry(i) {
         if (i < 0 || i > 2) return null
         const e = ghEntry(profNames[i])
         return e && e.enabled && e.label === profNames[i] ? e : null
+    }
+    function profStep(dir) { return profEntry(profShown + dir) }
+    function profGo(dir) {      // another can be picked while one is still being applied: it takes over
+        if (!profStep(dir)) return
+        const t = profShown + dir
+        profPick = t === profBase ? -1 : t
+        if (profPick >= 0) profPickT.restart(); else profPickT.stop()
+    }
+    function profApply() {
+        profPickT.stop()
+        const t = profPick
+        if (t < 0) return
+        if (t !== profBase) orbit.requestProfile(t, profEntry(t))
+        profPick = -1
     }
 
     // ---------------------------------------------------------------- layout (edit mode)
@@ -322,6 +391,13 @@ PlasmaCore.Dialog {
     readonly property real cardW: 344
     readonly property real padGap: 12
     readonly property real innerW: cardW - 24
+    // never more than half as tall as the screen: a taller menu is drawn smaller. The pad and the settings card keep their size
+    // (they grow and scroll by themselves) and are as tall as the menu is drawn, unless they need more
+    readonly property real fitTo: orbit && orbit.screenH > 0 ? Math.max(0.5, Math.min(1, orbit.screenH / 2 / cardH)) : 1
+    property real fit: fitTo
+    Behavior on fit { enabled: dlg.moving; NumberAnimation { duration: 260 * dlg.ds; easing.type: Easing.InOutCubic } }
+    readonly property real fitBox: Math.max(fit, fitTo)          // the window: big enough for both ends of that movement
+    readonly property real cardShownH: cardH * fitTo
     // 4 columns, one rule for every item: 4 cells show everything; 2 cells the title and at most two
     // details (each item says which go first); 1 cell (tiles only) just the icon
     readonly property real cellW: (innerW - 24) / 4
@@ -388,12 +464,52 @@ PlasmaCore.Dialog {
     // changes size, so the card stays exactly where it is
     readonly property real cardX: em
     readonly property real cardH: 12 + geoShown.h + actionsCol.height + 12
-    readonly property real padH: Math.max(cardH, padTop + geoSpare.h + 12, 140)
+    readonly property bool hasAdd: !!orbit && !!orbit.scripts
+    // as tall as the menu, and at least so tall that two whole rows stand above the form of "Add your own". The hidden items scroll
+    // above what is at its foot, the pill or the form; a form that needs more (icons, a script) makes the pad taller, not the rows fewer.
+    // The window is as tall as that gets from the start: one that changes size while things move makes them stutter
+    readonly property real padRows: 2 * 64 + 8
+    readonly property real padRest: padTop + padRows + 8 + 12
+    readonly property real padH: Math.max(cardShownH, hasAdd && addForm ? padRest + addForm.baseH : 320)
+    readonly property real padCap: Math.max(padH, Math.min(680, orbit && orbit.screenH > 0 ? orbit.screenH * 0.8 : 680))
+    readonly property real padRoom: padCap - padRest                 // the tallest a form may be
+    readonly property real padWinH: Math.max(padH, hasAdd && addForm ? padRest + Math.min(padRoom, addForm.mostH) : 0)
+    property var addForm: null
+    property real padBase: padH
+    Behavior on padBase { enabled: padDlg.visible; NumberAnimation { duration: 260 * dlg.ds; easing.type: Easing.InOutCubic } }
+    readonly property real boxNow: hasAdd && addForm ? addForm.boxH : 0
+    readonly property real padNow: Math.max(padBase, boxNow > 32 ? padRest + boxNow : 0)
+    readonly property real padView: padNow - 12 - (boxNow ? boxNow + 8 : 0) - padTop      // what is left for them
+    readonly property real padMax: Math.max(0, geoSpare.h - padView)
+    function padMaxAt(box) { return Math.max(0, geoSpare.h - (Math.max(padH, padRest + box) - 12 - box - 8 - padTop)) }     // with a form that tall
+    // the scroll runs after its goal, a fixed share of the way per moment: wheel notches and a finger's uneven steps become one movement.
+    // While the form moves it goes along with that instead (AddButton)
+    property real padGoal: 0
+    property real padScroll: 0
+    property real padTau: 70
+    readonly property bool formMoves: !!addForm && addForm.moving
+    property FrameAnimation padRun: FrameAnimation {
+        property real last: 0
+        running: padDlg.visible && !dlg.formMoves && dlg.padScroll !== dlg.padGoal
+        onRunningChanged: last = 0
+        onTriggered: {
+            const now = Date.now(), ms = last ? Math.min(50, now - last) : 8
+            last = now
+            const d = dlg.padGoal - dlg.padScroll
+            dlg.padScroll = Math.abs(d) < 0.3 || dlg.ds === 0 ? dlg.padGoal : dlg.padScroll + d * (1 - Math.exp(-ms / dlg.padTau))
+        }
+    }
+    onPadMaxChanged: if (!formMoves && padGoal > padMax) padGoal = padMax
+    function padWheel(w) {
+        const fine = w.pixelDelta.y !== 0
+        padTau = fine ? 35 : 70
+        padGoal = Math.max(0, Math.min(padMax, padGoal - (fine ? w.pixelDelta.y : w.angleDelta.y / 120 * 64)))
+    }
     readonly property real padTop: 12 + 22                     // the pad's caption sits above its entries
     readonly property real stageH: em + cardH
     readonly property real cardY: fromTop ? em : stageH - cardH
     // where the card sits in its window (its stage is gap from the panel's side, em round the card): the side windows copy it
-    readonly property real sideTop: fromTop ? gap + em : em
+    readonly property real sideTop: fromTop ? gap + em * fitTo : em * fitTo
     readonly property real sideBottom: fromTop || sideways ? 0 : gap
     function slotGeo(k) {
         const p = geoShown.pos[k]
@@ -430,22 +546,28 @@ PlasmaCore.Dialog {
         if (style === "live") grabGhost(key)
         dragMove(gx, gy)
     }
-    function dragEnd() { dragKey = ""; lastHover = ""; saveLayout() }
+    function dragEnd() {
+        const k = dragKey, away = addForm && addForm.dragOver && addForm.canTrash(k)
+        dragKey = ""; lastHover = ""
+        if (addForm) addForm.dragOver = false
+        if (away) addForm.remove(k); else saveLayout()
+    }
     function dragMove(gx, gy) {
         const pc = card.mapFromGlobal(gx, gy), pp = padStage.mapFromGlobal(gx, gy)
         dragCX = pc.x; dragCY = pc.y; dragPX = pp.x; dragPY = pp.y
         const key = dragKey
+        if (addForm) addForm.dragOver = padDlg.visible && addForm.canTrash(key) && pp.x >= 12 && pp.x <= cardW - 12 && pp.y >= padNow - 48 && pp.y <= padNow
         // style: switch only when the whole item is inside the other window
         const w = spanW(spanOf(key)), h = keyH(key)
         const ix = pp.x - dragOffX, iy = pp.y - dragOffY
-        const fullPad = padDlg.visible && ix >= 0 && iy >= 0 && ix + w <= cardW && iy + h <= padH
+        const fullPad = padDlg.visible && ix >= 0 && iy >= 0 && ix + w <= cardW && iy + h <= padNow
         const cx = pc.x - dragOffX, cy = pc.y - dragOffY
         const fullCard = cx >= cardX && cy >= cardY && cx + w <= cardX + cardW && cy + h <= cardY + cardH
         if (fullPad && dragStyle === "live") dragStyle = "entry"
         else if (fullCard && dragStyle === "entry") { dragStyle = "live"; Qt.callLater(() => grabGhost(key)) }
-        const toSpare = padDlg.visible && pp.x >= 0 && pp.x <= cardW && pp.y >= 0 && pp.y <= padH
+        const toSpare = padDlg.visible && pp.x >= 0 && pp.x <= cardW && pp.y >= 0 && pp.y <= padNow
         const toShown = pc.x >= cardX && pc.x <= cardX + cardW && pc.y >= cardY && pc.y <= cardY + cardH
-        if (!toSpare && !toShown) { lastHover = ""; return }
+        if (!toSpare && !toShown || addForm && addForm.dragOver) { lastHover = ""; return }
         const shown = layoutShown.filter(k => k !== key), spare = layoutSpare.filter(k => k !== key)
         const list = toSpare ? spare : shown
         const own = toSpare ? layoutSpare : layoutShown
@@ -453,7 +575,7 @@ PlasmaCore.Dialog {
         let hover = ""
         for (const k of list) {
             const g = toSpare ? entryGeo(k) : slotGeo(k)
-            const px = toSpare ? pp.x : pc.x, py = toSpare ? pp.y : pc.y
+            const px = toSpare ? pp.x : pc.x, py = toSpare ? pp.y + padScroll : pc.y
             if (g && px >= g.x && px <= g.x + g.w && py >= g.y && py <= g.y + g.h) { hover = k; break }
         }
         if (hover === "") {
@@ -477,7 +599,7 @@ PlasmaCore.Dialog {
         if (on) { setEditing(false); if (batSlider) leaveSlider(); settingsCard.reset() }
         setOn = on
         setAnim.stop()
-        if (on) { placeSides(); if (!sideways) { setDlg.visualParent = null; setDlg.visualParent = sideAnchor } setDlg.visible = true; sideCheck.restart(); setAnim.to = 1 } else setAnim.to = 0
+        if (on) { placeSides(); if (!sideways) { setDlg.visualParent = null; setDlg.visualParent = setAnchor } setDlg.visible = true; sideCheck.restart(); setAnim.to = 1 } else setAnim.to = 0
         setAnim.start()
     }
     function setEditing(on) {
@@ -488,13 +610,31 @@ PlasmaCore.Dialog {
         padAnim.stop()
         if (on) { placeSides(); if (!sideways) { padDlg.visualParent = null; padDlg.visualParent = sideAnchor } padDlg.visible = true; sideCheck.restart(); padAnim.to = 1 } else padAnim.to = 0
         padAnim.start()
-        if (!on) { saveLayout(); movingT.restart() }
+        if (!on) { saveLayout(); movingT.restart(); if (addForm && addForm.phase === "") addForm.close(); if (!on) padGoal = 0 }
     }
     // light dismiss with two windows: close only when neither has focus
     function padWin() { return padDlg }        // (for tests)
     function cardItem() { return card }
     function sideAway() { setAnim.stop(); padAnim.stop(); padDlg.visible = false; padE = 0; setOn = false; setE = 0; setDlg.visible = false }
-    function checkFocus() { if (open && !active && !padDlg.active && !setDlg.active) close() }
+    function checkFocus() {
+        if (!open || active || padDlg.active || setDlg.active) return
+        if (returned) {             // the system's window is still going, and hands the focus on as it does
+            if (backT.running) { requestActivate(); focusT.restart() }
+            return
+        }
+        if (Date.now() < stayTill) { focusT.restart(); return }
+        close()
+    }
+    property real stayTill: 0       // no focus, but still something to read
+    // back after the system's own window: it stays until it has had the focus for good
+    property bool returned: false
+    function comeBack() {
+        returned = true; backT.restart()
+        if (!visible || closing) show(); else requestActivate()
+        setEditing(true)
+        focusT.restart()
+    }
+    function settleFocus() { if ((active || padDlg.active) && !backT.running) returned = false }
 
     // what each item is, for its entry in the pad
     function entryInfo(k) {
@@ -508,6 +648,10 @@ PlasmaCore.Dialog {
             flash: ["light_mode", "dGPU flash", "Flash the keys when the dGPU wakes or sleeps"],
             open: ["open_in_new", "G-Helper", "Open G-Helper's window"],
             conf: ["settings", "Widget settings", "Configure GPU Orbit"]
+        }
+        if (k.indexOf("s:") === 0) {
+            const b = orbit && orbit.scripts ? orbit.scripts.items.find(x => "s:" + x.id === k) : null
+            return { icon: b ? b.icon : "terminal", title: b ? b.name : "", desc: b ? b.file : "" }
         }
         if (fixed[k]) return { icon: fixed[k][0], title: fixed[k][1], desc: fixed[k][2] }
         const label = k.indexOf("gh:") === 0 ? k.slice(3) : k
@@ -598,7 +742,7 @@ PlasmaCore.Dialog {
         return g
     }
     function typeLabel(t, n) {
-        const one = { ghelper: "G-Helper error", gpumode: "GPU mode error", settings: "settings error",
+        const one = { cooling: "cooling fault", ghelper: "G-Helper error", gpumode: "GPU mode error", settings: "settings error",
                       stat: "statistic error", reboot: "pending reboot", apps: "app update",
                       approval: "update to approve", update: "update error", shared: "sharing advice", widget: "widget update", install: "app update" }[t] || "item"
         if (t === "approval") return n === 1 ? one : "updates to approve"
@@ -666,6 +810,7 @@ PlasmaCore.Dialog {
         if (!busy || barLimit < 0) barLimit = curLimit
         const slider = batSlider || batConfirm || busy
         healthBar.pulsing = busy
+        healthBar.pulseSecond = batDragging && !busy          // "Release to set", as long as it is held
         healthBar.textDimmed = batConfirm
         if (slider) {
             const v = busy ? (orbit.limitReq >= 0 ? orbit.limitReq : curLimit) : batSliderVal
@@ -764,6 +909,16 @@ PlasmaCore.Dialog {
     //             "Installing 40/152", then "Flatpak 3/40"; the percent last
     //   failed:   "Update failed" / "Show log"
     // Click: ask, then start (idle), show the log (failed), check again (up to date).
+    // the ways polkit really asks on this system (the helper reads its PAM stack): [icon, short, in full]
+    function signIn() {
+        const w = (orbit && orbit.device && orbit.device.signIn) || ["password"]
+        const face = w.indexOf("face") >= 0, finger = w.indexOf("finger") >= 0, key = w.indexOf("key") >= 0
+        return face && finger ? ["face", "Face, fingerprint or password", "Look at the camera, touch the reader, or type your password"]
+             : face ? ["face", "Face or password", "Look at the camera, or type your password"]
+             : finger ? ["fingerprint", "Fingerprint or password", "Touch the fingerprint reader, or type your password"]
+             : key ? ["key", "Security key or password", "Touch your security key, or type your password"]
+             : ["password", "Password", "Type your password"]
+    }
     function refreshUpdates() {
         if (!updBar || !orbit) return
         const u = orbit.updates, p = orbit.updProg, small = updBar.compact
@@ -787,14 +942,7 @@ PlasmaCore.Dialog {
         updBar.shimmer = false; updBar.warn = false; updBar.tail = ""
         updBar.pulsing = auth
         if (auth) {
-            // the ways polkit really asks on this system (the helper reads its PAM stack)
-            const w = (orbit.device && orbit.device.signIn) || ["password"]
-            const face = w.indexOf("face") >= 0, finger = w.indexOf("finger") >= 0, key = w.indexOf("key") >= 0
-            const ask = face && finger ? ["face", "Face, fingerprint or password", "Look at the camera, touch the reader, or type your password"]
-                      : face ? ["face", "Face or password", "Look at the camera, or type your password"]
-                      : finger ? ["fingerprint", "Fingerprint or password", "Touch the fingerprint reader, or type your password"]
-                      : key ? ["key", "Security key or password", "Touch your security key, or type your password"]
-                      : ["password", "Password", "Type your password"]
+            const ask = signIn()
             updBar.icon = ask[0]
             updBar.title = "Verifying"
             updBar.value = 0; updBar.charging = false
@@ -987,6 +1135,7 @@ PlasmaCore.Dialog {
             onReleased: { sl.grabbing = false; dlg.dragEnd() }
             onCanceled: { sl.grabbing = false; dlg.dragEnd() }
         }
+        Pencil { key: sl.key; show: dlg.editing }
         SizeHandle { key: sl.key; host: sl }
     }
 
@@ -1005,7 +1154,10 @@ PlasmaCore.Dialog {
         border.color: Qt.rgba(1, 1, 1, lifted ? 0.55 : 0.28)
         Text {
             x: el.iconOnly ? (el.width - width) / 2 : 16; anchors.verticalCenter: parent.verticalCenter
-            text: el.info.icon
+            readonly property string pic: dlg.addForm ? dlg.addForm.picOf(el.info.icon, "off") : ""
+            Image { visible: parent.pic !== ""; source: parent.pic; anchors.centerIn: parent; width: 20; height: 20; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true }
+            width: pic !== "" ? 18 : implicitWidth
+            text: pic !== "" ? "" : el.info.icon
             renderType: Text.QtRendering
             font.family: dlg.iconFont; font.pixelSize: 18
             color: dlg.cTextOff
@@ -1028,10 +1180,12 @@ PlasmaCore.Dialog {
         readonly property var g: dlg.entryGeo(key)
         readonly property bool dragging: dlg.dragKey === key && key !== ""
         property bool grabbing: false
-        visible: g !== null || grabbing || dragging
+        // while one is dragged nothing is clipped: those scrolled out of sight are left out instead
+        readonly property bool inView: !g || dlg.dragKey === "" || (g.y - dlg.padScroll >= dlg.padTop - 8 && g.y + g.h - dlg.padScroll <= dlg.padTop + dlg.padView + 12)
+        visible: (g !== null || grabbing || dragging) && (inView || dragging || grabbing)
         opacity: g || dragging ? 1 : 0
         x: dragging ? dlg.dragPX - dlg.dragOffX : g ? g.x : 0
-        y: dragging ? dlg.dragPY - dlg.dragOffY : g ? g.y : 0
+        y: dragging ? dlg.dragPY - dlg.dragOffY + dlg.padScroll : g ? g.y : 0
         width: g ? g.w : dlg.spanW(dlg.spanOf(key)); height: g ? g.h : dlg.keyH(key)
         Behavior on width { NumberAnimation { duration: 220 * dlg.ds; easing.type: Easing.InOutCubic } }
         z: dragging ? 50 : 1
@@ -1054,16 +1208,34 @@ PlasmaCore.Dialog {
         MouseArea {
             anchors.fill: parent
             cursorShape: pe.grabbing ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: m => {
+                if (m.button === Qt.RightButton) { dlg.addForm.arm(pe.key); return }
                 pe.grabbing = true
                 const p = mapToGlobal(m.x, m.y)
                 dlg.dragStart(pe.key, p.x, p.y, m.x, m.y, "entry")
             }
             onPositionChanged: m => { if (pe.grabbing) { const p = mapToGlobal(m.x, m.y); dlg.dragMove(p.x, p.y) } }
-            onReleased: { pe.grabbing = false; dlg.dragEnd() }
+            onReleased: { if (!pe.grabbing) return; pe.grabbing = false; dlg.dragEnd() }
             onCanceled: { pe.grabbing = false; dlg.dragEnd() }
         }
+        Pencil { key: pe.key }
         SizeHandle { key: pe.key; host: pe }
+    }
+
+    // on the user's own buttons in edit mode: change it
+    component Pencil: Rectangle {
+        id: pen
+        property string key: ""
+        property bool show: true
+        visible: show && key.indexOf("s:") === 0 && dlg.dragKey === ""
+        z: 101
+        anchors.right: parent.right; anchors.rightMargin: 4; anchors.top: parent.top; anchors.topMargin: -6      // on its corner, clear of the name
+        width: 24; height: 24; radius: 12
+        border.width: 1; border.color: "#33ffffff"
+        color: penM.containsMouse ? "#4c4854" : "#3a3740"
+        Text { anchors.centerIn: parent; text: "edit"; font.family: dlg.iconFont; font.pixelSize: 14; color: dlg.cTextOff }
+        MouseArea { id: penM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dlg.addForm.start(pen.key.slice(2)) }
     }
 
     // Edit mode: a white tab hugging a resizable item's bottom-right corner. Drag it to pick a width (it
@@ -1072,9 +1244,10 @@ PlasmaCore.Dialog {
         id: sh
         property string key: ""
         property Item host
+        property bool show: true
         readonly property var opts: dlg.spanOptions(key)
         z: 101
-        visible: dlg.editing && opts.length > 1 && (dlg.dragKey === "" || resizing)
+        visible: dlg.editing && opts.length > 1 && (show && dlg.dragKey === "" || resizing)
         property bool resizing: false
         readonly property real r: host ? Math.min(host.height / 2, 28) : 28      // the corner's radius
         width: 26; height: 26
@@ -1103,12 +1276,11 @@ PlasmaCore.Dialog {
             hoverEnabled: true
             preventStealing: true
             cursorShape: Qt.SizeFDiagCursor
-            property real startGX: 0
             property bool moved: false
-            onPressed: m => { sh.resizing = true; moved = false; startGX = sh.host.mapToGlobal(0, 0).x }
+            onPressed: m => { sh.resizing = true; moved = false }
             onPositionChanged: m => {
                 if (!sh.resizing) return
-                const want = mapToGlobal(m.x, m.y).x - startGX
+                const want = mapToItem(sh.host, m.x, m.y).x
                 let best = sh.opts[0]
                 for (const n of sh.opts) if (Math.abs(dlg.spanW(n) - want) < Math.abs(dlg.spanW(best) - want)) best = n
                 if (best !== dlg.spanOf(sh.key)) { dlg.moving = true; dlg.setSpan(sh.key, best); moved = true }
@@ -1204,6 +1376,41 @@ PlasmaCore.Dialog {
         }
     }
 
+    // One line of a pill: a new text slides in from the side of the arrow pressed (240 ms) as the old one goes out the other
+    // way (220 ms, 18 px); twice as fast while stepping. A change that arrives mid-slide is picked up as the new text comes in.
+    component PillLine: Item {
+        id: pl
+        property string want: ""
+        property string cur: ""
+        property int dir: 1
+        property bool fast: false
+        property real at: 0
+        property real k: 1
+        property int way: 1
+        transform: Translate { x: pl.at }
+        Component.onCompleted: cur = want
+        onWantChanged: Qt.callLater(go)
+        function go() {
+            if (slideL.running || want === cur) return
+            if (!dlg.settled || dlg.ds === 0) { cur = want; return }
+            way = dir; k = (fast ? 0.5 : 1) * dlg.ds
+            slideL.start()
+        }
+        SequentialAnimation {
+            id: slideL
+            ParallelAnimation {
+                NumberAnimation { target: pl; property: "at"; to: -18 * pl.way; duration: 220 * pl.k; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: pl; property: "opacity"; to: 0; duration: 220 * pl.k; easing.type: Easing.InOutCubic }
+            }
+            ScriptAction { script: { pl.cur = pl.want; pl.at = 18 * pl.way } }
+            ParallelAnimation {
+                NumberAnimation { target: pl; property: "at"; to: 0; duration: 240 * pl.k; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: pl; property: "opacity"; to: 1; duration: 240 * pl.k; easing.type: Easing.InOutCubic }
+            }
+            onFinished: pl.go()
+        }
+    }
+
     component Pill: Rectangle {
         id: pill
         property string title: ""
@@ -1212,7 +1419,6 @@ PlasmaCore.Dialog {
         property bool canPrev: false
         property bool canNext: false
         property bool busy: false         // a change is on its way: arrows inactive
-        property bool pulsing: false      // title pulses 1 -> 0.4 -> 1 while busy
         property bool selected: false     // arrow keys drive this pill
         signal prev()
         signal next()
@@ -1272,81 +1478,89 @@ PlasmaCore.Dialog {
         radius: 32
         Behavior on color { ColorAnimation { duration: 350 * dlg.ds; easing.type: Easing.InOutCubic } }
 
-        // ---- text slides sideways: old out 18 px away from the arrow pressed (220 ms), new in from that
-        // arrow's side (240 ms). A change that arrives mid-slide is picked up when the new text comes in.
-        property int lastDir: 1
-        property string shownTitle: ""
-        property string shownSub: ""
-        property int shownOrder: 0
-        property int dir: 1
-        property real textX: 0
-        property real textOp: 1
-        Component.onCompleted: { shownTitle = title; shownSub = sub; shownOrder = order }
-        onTitleChanged: slide()
-        onSubChanged: if (!slideAnim.running && title === shownTitle) shownSub = sub
-        function slide() {
-            if (slideAnim.running) return
-            if (title === shownTitle) { shownSub = sub; return }
-            dir = order > shownOrder ? 1 : order < shownOrder ? -1 : lastDir
-            slideAnim.restart()
-        }
-        SequentialAnimation {
-            id: slideAnim
-            ParallelAnimation {
-                NumberAnimation { target: pill; property: "textX"; to: -18 * pill.dir; duration: 220 * dlg.ds; easing.type: Easing.InOutCubic }
-                NumberAnimation { target: pill; property: "textOp"; to: 0; duration: 220 * dlg.ds; easing.type: Easing.InOutCubic }
-            }
-            ScriptAction { script: { pill.shownTitle = pill.title; pill.shownSub = pill.sub; pill.shownOrder = pill.order; pill.textX = 18 * pill.dir } }
-            ParallelAnimation {
-                NumberAnimation { target: pill; property: "textX"; to: 0; duration: 240 * dlg.ds; easing.type: Easing.InOutCubic }
-                NumberAnimation { target: pill; property: "textOp"; to: 1; duration: 240 * dlg.ds; easing.type: Easing.InOutCubic }
-            }
-            onFinished: if (pill.title !== pill.shownTitle) pill.slide(); else pill.shownSub = pill.sub
-        }
-
-        // ---- title pulse while a slow switch is on its way (560 ms each way, sine)
+        // ---- the name pulses from the first step until the switch lands (1 -> 0.4 -> 1, 560 ms each way), then comes back to full
         property real pulseOp: 1
-        SequentialAnimation on pulseOp {
-            running: pill.pulsing && dlg.ds > 0
+        readonly property bool pulsing: going
+        SequentialAnimation {
+            running: pill.pulsing && dlg.open && dlg.ds > 0
             loops: Animation.Infinite
-            NumberAnimation { to: 0.4; duration: 560; easing.type: Easing.InOutSine }
-            NumberAnimation { to: 1; duration: 560; easing.type: Easing.InOutSine }
-            onRunningChanged: if (!running) pill.pulseOp = 1
+            onStarted: pulseEnd.stop()
+            onStopped: pulseEnd.start()
+            NumberAnimation { target: pill; property: "pulseOp"; to: 0.4; duration: 560; easing.type: Easing.InOutSine }
+            NumberAnimation { target: pill; property: "pulseOp"; to: 1; duration: 560; easing.type: Easing.InOutSine }
         }
+        NumberAnimation { id: pulseEnd; target: pill; property: "pulseOp"; to: 1; duration: 200 * dlg.ds; easing.type: Easing.InOutSine }
 
-        // ---- two-colour stripes (a = colour being left, b = colour switched to): 45 deg, ~10 px each,
-        // scrolling one period per 1.4 s. When the switch lands b widens outward on both sides until it
-        // fills the pill (450 ms); if it fails they just fade out (300 ms).
+        // ---- the name and the small line slide sideways by themselves, and only the one that changes (PillLine)
+        property int lastDir: 1
+        property int dir: 1
+        property int lastOrder: 0
+        property bool stepping: false     // a pick is moving: the name keeps up
+        onOrderChanged: { if (order !== lastOrder) dir = order > lastOrder ? 1 : -1; lastOrder = order }
+
+        // ---- a switch, from the first step to the landing: two-colour stripes (a = colour being left, b = colour switched
+        // to), 45 deg, one period per 1.4 s. b's bands open from nothing to half of each period; a further step blends them
+        // into the next colour; applying changes nothing; landing widens them until they fill the pill; a step back or a
+        // failure closes them.
+        property bool going: false
+        property color goFrom: "white"
+        property color goTo: "white"
+        property color rest: "white"      // the pill's colour once nothing moves
+        color: rest
+        property bool striped: false
+        property real shareTo: 0          // b's share of a period, or where it is heading: 0.5 shown, 0 or 1 on its way out
+        property real share: 0
         property color stripeA: "white"
         property color stripeB: "white"
-        property real stripeE0: 0.25      // b's edges within a period: a | b | a
-        property real stripeE1: 0.75
+        property color blendA: "white"
+        property color blendB: "white"
         property real stripePhase: 0
-        property real stripeOp: 0
-        function stripesStart(a, b) {
-            stripeLand.stop(); stripeFail.stop()
-            stripeA = a; stripeB = b; stripeE0 = 0.25; stripeE1 = 0.75
-            stripeIn.restart()
+        readonly property string goKey: going + "|" + goFrom + "|" + goTo + "|" + rest
+        property bool goReady: false
+        onGoKeyChanged: if (goReady) Qt.callLater(syncStripes)
+        Component.onCompleted: { lastOrder = order; goReady = true; syncStripes() }
+        // between two of one colour the stripes would be invisible: a darker shade then stands for the old one
+        function stripeFrom(a, b) {
+            return Qt.colorEqual(a, b) ? Qt.rgba(a.r * 0.84 + dlg.cInk.r * 0.16, a.g * 0.84 + dlg.cInk.g * 0.16, a.b * 0.84 + dlg.cInk.b * 0.16, 1) : a
         }
-        function stripesLand() { if (stripeOp > 0) { stripeIn.stop(); stripeOp = 1; stripeLand.restart() } }
-        function stripesFail() { if (stripeOp > 0) { stripeIn.stop(); stripeFail.restart() } }
-        NumberAnimation { id: stripeIn; target: pill; property: "stripeOp"; to: 1; duration: 250 * dlg.ds; easing.type: Easing.InOutCubic }
-        NumberAnimation { id: stripeFail; target: pill; property: "stripeOp"; to: 0; duration: 300 * dlg.ds; easing.type: Easing.InOutCubic }
-        SequentialAnimation {
-            id: stripeLand
-            ParallelAnimation {
-                NumberAnimation { target: pill; property: "stripeE0"; to: 0; duration: 450 * dlg.ds; easing.type: Easing.InOutCubic }
-                NumberAnimation { target: pill; property: "stripeE1"; to: 1; duration: 450 * dlg.ds; easing.type: Easing.InOutCubic }
+        function blendTo(a, b) {
+            stripeBlend.stop()
+            blendA = a; blendB = b
+            if (dlg.ds > 0) stripeBlend.start(); else { stripeA = a; stripeB = b }
+        }
+        function shareGo(to, ms) {
+            shareTo = to
+            stripeMove.stop()
+            stripeMove.to = to; stripeMove.duration = ms * dlg.ds
+            if (dlg.ds > 0) stripeMove.start(); else { share = to; if (to !== 0.5) striped = false }
+        }
+        function syncStripes() {
+            if (going) {
+                const a = stripeFrom(goFrom, goTo)
+                if (striped && shareTo === 0.5 && Qt.colorEqual(blendA, a) && Qt.colorEqual(blendB, goTo)) return
+                if (!striped) { stripeA = pill.color; stripeB = goTo; share = 0; shareTo = 0; striped = true }   // unseen at first
+                blendTo(a, goTo)
+                if (shareTo !== 0.5) shareGo(0.5, 320)
+            } else if (striped) {
+                const fill = Qt.colorEqual(rest, blendB)
+                if (shareTo === (fill ? 1 : 0)) return
+                if (!fill) blendTo(rest, blendB)
+                shareGo(fill ? 1 : 0, fill ? 450 : 320)
             }
-            ScriptAction { script: pill.stripeOp = 0 }    // the pill's own colour is already b
         }
-        NumberAnimation on stripePhase { from: 0; to: 1; duration: 1400; loops: Animation.Infinite; running: pill.stripeOp > 0 && dlg.ds > 0 }
+        ParallelAnimation {
+            id: stripeBlend
+            ColorAnimation { target: pill; property: "stripeA"; to: pill.blendA; duration: 240 * dlg.ds }
+            ColorAnimation { target: pill; property: "stripeB"; to: pill.blendB; duration: 240 * dlg.ds }
+        }
+        NumberAnimation { id: stripeMove; target: pill; property: "share"; easing.type: Easing.InOutCubic
+                          onFinished: if (pill.shareTo !== 0.5) pill.striped = false }     // the pill's own colour is there by now
+        NumberAnimation on stripePhase { from: 0; to: 1; duration: 1400; loops: Animation.Infinite; running: pill.striped && dlg.ds > 0 }
 
         Canvas {
             id: stripes
             anchors.fill: parent
-            visible: pill.stripeOp > 0
-            opacity: pill.stripeOp
+            visible: pill.striped
             readonly property real period: 20 * Math.SQRT2      // 10 px a + 10 px b, measured across the stripes
             onPaint: {
                 const ctx = getContext("2d")
@@ -1359,9 +1573,11 @@ PlasmaCore.Dialog {
                 ctx.fillStyle = pill.stripeB
                 const P = period, h = height
                 const off = pill.stripePhase * P
-                // 45 deg stripes: lines x + y = const; b spans [e0, e1] of each period along x + y
+                // 45 deg stripes: lines x + y = const; b spans [e0, e1] of each period along x + y, round its middle
+                const e0 = 0.5 - pill.share / 2, e1 = 0.5 + pill.share / 2
+                if (e1 - e0 < 0.004) return
                 for (let k = -Math.ceil(h / P) - 2; k * P < width + h + P; k++) {
-                    const s0 = k * P + pill.stripeE0 * P + off, s1 = k * P + pill.stripeE1 * P + off
+                    const s0 = k * P + e0 * P + off, s1 = k * P + e1 * P + off
                     ctx.beginPath()
                     ctx.moveTo(s0, 0); ctx.lineTo(s1, 0); ctx.lineTo(s1 - h, h); ctx.lineTo(s0 - h, h)
                     ctx.closePath()
@@ -1371,7 +1587,7 @@ PlasmaCore.Dialog {
             Connections {
                 target: pill
                 function onStripePhaseChanged() { if (stripes.visible) stripes.requestPaint() }
-                function onStripeE0Changed() { stripes.requestPaint() }
+                function onShareChanged() { stripes.requestPaint() }
                 function onStripeAChanged() { stripes.requestPaint() }
                 function onStripeBChanged() { stripes.requestPaint() }
             }
@@ -1390,25 +1606,28 @@ PlasmaCore.Dialog {
                 Column {
                     width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
-                    x: pill.textX
-                    opacity: pill.textOp
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: dlg.tr(pill.shownTitle)
-                        opacity: pill.pulseOp
-                        elide: Text.ElideRight
-                        font.family: dlg.textFont; font.pixelSize: pill.compact ? 15 : 20; font.weight: Font.DemiBold
-                        color: dlg.cInk
-                    }
-                    Item {      // the subtitle: centred, or a marquee when it doesn't fit (as everywhere else)
-                        width: parent.width
-                        height: subSc.implicitHeight
-                        Scroller {
-                            id: subSc
+                    PillLine {
+                        width: parent.width; height: pillName.implicitHeight
+                        want: pill.title; dir: pill.dir; fast: pill.stepping
+                        Scroller {       // the long-text rule here too: a little smaller, else it scrolls
+                            id: pillName
                             width: Math.min(parent.width, naturalWidth)
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: pill.shownSub
+                            text: parent.cur
+                            pixelSize: pill.compact ? 15 : 20; weight: Font.DemiBold
+                            color: dlg.cInk
+                            edgeColor: pill.color
+                        }
+                    }
+                    PillLine {      // the small line: centred, or a marquee when it doesn't fit (as everywhere else)
+                        width: parent.width; height: subSc.implicitHeight
+                        want: pill.sub; dir: pill.dir; fast: pill.stepping
+                        Scroller {
+                            id: subSc
+                            opacity: pill.pulseOp            // only "Switching…" pulses, the name stands still
+                            width: Math.min(parent.width, naturalWidth)
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: parent.cur
                             pixelSize: pill.compact ? 11 : 12; weight: Font.Medium
                             color: Qt.rgba(dlg.cInk.r, dlg.cInk.g, dlg.cInk.b, 0.72)
                             edgeColor: pill.color
@@ -1594,31 +1813,75 @@ PlasmaCore.Dialog {
                     color: dlg.cInk
                 }
             }
-            Text {
-                id: abHead
-                x: 13 + 18 + 9; anchors.verticalCenter: parent.verticalCenter
-                font.family: dlg.textFont; font.pixelSize: 13; font.weight: Font.DemiBold
-                color: dlg.cInk
-            }
-            Text {
-                id: abTail
-                x: abHead.x + abHead.contentWidth; y: (parent.height - height) / 2 + ab.tY
-                opacity: ab.tOp
-                font.family: dlg.textFont; font.pixelSize: 13; font.weight: Font.DemiBold
-                color: dlg.cInk
-            }
-            // the Windows glyph after the text it ends ("Reboot to install Orbit on"), coming and going with it
-            Shape {
-                visible: !!ab.shown && ab.shown.glyph === "windows" && abTail.text !== ""
-                x: abTail.x + abTail.contentWidth + 6
-                y: (parent.height - 12) / 2 + ab.tY
-                width: 12; height: 12
-                opacity: ab.tOp
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    fillColor: dlg.cInk; strokeColor: "transparent"
-                    scale: Qt.size(0.12, 0.12)
-                    PathSvg { path: "M0,0 H47 V47 H0 Z M53,0 H100 V47 H53 Z M0,53 H47 V100 H0 Z M53,53 H100 V100 H53 Z" }
+            // the words, between the glyph and the chevron (or the answers). Too long: a little smaller if that is enough
+            // (to 88 %), else they scroll to their end and back, with soft edges where they are cut
+            Item {
+                id: abClip
+                x: 13 + 18 + 9; height: parent.height
+                width: Math.max(0, parent.width - x - 34 - Math.max(0, abAnswers.width + 9 - 34) * ab.askE)
+                clip: true
+                readonly property real need: abTail.x + abTail.contentWidth + (abWin.visible ? 18 : 0)
+                readonly property real shrink: need > width && width > 0 && need * 0.88 <= width ? width / need : 1
+                readonly property real overflow: need * shrink - width
+                readonly property real at: overflow > 1 ? Math.max(0, Math.min(1, -abLine.x / (overflow + 2))) : 0
+                Item {
+                    id: abLine
+                    height: parent.height; width: abClip.need
+                    scale: abClip.shrink; transformOrigin: Item.Left
+                    Text {
+                        id: abHead
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.family: dlg.textFont; font.pixelSize: 13; font.weight: Font.DemiBold
+                        color: dlg.cInk
+                    }
+                    Text {
+                        id: abTail
+                        x: abHead.contentWidth; y: (parent.height - height) / 2 + ab.tY
+                        opacity: ab.tOp
+                        font.family: dlg.textFont; font.pixelSize: 13; font.weight: Font.DemiBold
+                        color: dlg.cInk
+                        onTextChanged: { abRoll.stop(); abLine.x = 0; if (abRoll.wanted) abRoll.start() }
+                    }
+                    // the Windows glyph after the text it ends ("Reboot to install Orbit on"), coming and going with it
+                    Shape {
+                        id: abWin
+                        visible: !!ab.shown && ab.shown.glyph === "windows" && abTail.text !== ""
+                        x: abTail.x + abTail.contentWidth + 6
+                        y: (parent.height - 12) / 2 + ab.tY
+                        width: 12; height: 12
+                        opacity: ab.tOp
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            fillColor: dlg.cInk; strokeColor: "transparent"
+                            scale: Qt.size(0.12, 0.12)
+                            PathSvg { path: "M0,0 H47 V47 H0 Z M53,0 H100 V47 H53 Z M0,53 H47 V100 H0 Z M53,53 H100 V100 H53 Z" }
+                        }
+                    }
+                }
+                SequentialAnimation {
+                    id: abRoll
+                    readonly property bool wanted: dlg.open && dlg.ds > 0 && abClip.overflow > 1 && ab.e > 0.99
+                    readonly property real travel: Math.max(800, (abClip.overflow + 2) / 28 * 1000)
+                    loops: Animation.Infinite
+                    onWantedChanged: { if (wanted) start(); else { stop(); abLine.x = 0 } }
+                    PauseAnimation { duration: 1400 }
+                    NumberAnimation { target: abLine; property: "x"; to: -(abClip.overflow + 2); duration: abRoll.travel; easing.type: Easing.InOutSine }
+                    PauseAnimation { duration: 1400 }
+                    NumberAnimation { target: abLine; property: "x"; to: 0; duration: abRoll.travel; easing.type: Easing.InOutSine }
+                }
+                Rectangle {
+                    visible: abClip.overflow > 1
+                    height: parent.height; width: 14; opacity: abClip.at
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: abBar.color }
+                        GradientStop { position: 1; color: Qt.rgba(abBar.color.r, abBar.color.g, abBar.color.b, 0) } }
+                }
+                Rectangle {
+                    visible: abClip.overflow > 1
+                    anchors.right: parent.right; height: parent.height; width: 14; opacity: 1 - abClip.at
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: Qt.rgba(abBar.color.r, abBar.color.g, abBar.color.b, 0) }
+                        GradientStop { position: 1; color: abBar.color } }
                 }
             }
             Text {
@@ -1629,6 +1892,7 @@ PlasmaCore.Dialog {
                 opacity: 1 - ab.askE
             }
             Row {
+                id: abAnswers
                 spacing: 4
                 anchors.verticalCenter: parent.verticalCenter
                 x: parent.width - 3 - width + 12 * (1 - ab.askE)
@@ -1772,21 +2036,41 @@ PlasmaCore.Dialog {
         property string sub: ""
         property bool on: false
         property bool active: true
+        property string tone: ""               // the user's own button: its colour, with dark text
+        property bool pulse: false
         signal clicked()
         implicitHeight: 56
         radius: 28
-        color: on ? dlg.cTileOn : dlg.cTileOff
+        color: tone !== "" ? tone : on ? dlg.cTileOn : dlg.cTileOff
         Behavior on color { ColorAnimation { duration: 350 * dlg.ds; easing.type: Easing.InOutCubic } }
         opacity: !active ? 0.38 : tMouse.containsMouse ? 0.86 : 1
         Behavior on opacity { NumberAnimation { duration: 140 * dlg.ds; easing.type: Easing.InOutCubic } }
-        readonly property color fg: on ? dlg.cTextOn : dlg.cTextOff
+        readonly property color fg: tone !== "" ? dlg.cInk : on ? dlg.cTextOn : dlg.cTextOff
         readonly property bool iconOnly: width < 100       // a 1-cell tile: just the icon
+        readonly property string pic: dlg.addForm ? dlg.addForm.picOf(icon, tone !== "" || on ? "ink" : "off") : ""
+        property real pulseOp: 1
+        SequentialAnimation on pulseOp {
+            running: tile.pulse && dlg.open && dlg.ds > 0
+            loops: Animation.Infinite
+            NumberAnimation { to: 0.4; duration: 560; easing.type: Easing.InOutSine }
+            NumberAnimation { to: 1; duration: 560; easing.type: Easing.InOutSine }
+            onRunningChanged: if (!running) tile.pulseOp = 1
+        }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: tile.iconOnly ? (tile.width - 18) / 2 : 16
             anchors.rightMargin: 12
             spacing: 12
+            Image {
+                visible: tile.pic !== ""
+                source: tile.pic
+                Layout.preferredWidth: 20; Layout.preferredHeight: 20
+                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                opacity: tile.iconOnly ? tile.pulseOp : 1
+            }
             Text {
+                visible: tile.pic === ""
+                opacity: tile.iconOnly ? tile.pulseOp : 1
                 text: tile.icon
                 font.family: dlg.iconFont
                 font.pixelSize: 18
@@ -1795,6 +2079,7 @@ PlasmaCore.Dialog {
             }
             Column {
                 visible: !tile.iconOnly
+                opacity: tile.pulseOp
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
                 Scroller {
@@ -1808,7 +2093,7 @@ PlasmaCore.Dialog {
                     width: parent.width
                     edgeColor: tile.color
                     text: tile.sub; pixelSize: 12; weight: Font.Normal
-                    color: tile.on ? Qt.rgba(dlg.cTextOn.r, dlg.cTextOn.g, dlg.cTextOn.b, 0.8) : dlg.cSubOff
+                    color: tile.tone !== "" || tile.on ? Qt.rgba(tile.fg.r, tile.fg.g, tile.fg.b, 0.8) : dlg.cSubOff
                     Behavior on color { ColorAnimation { duration: 350 * dlg.ds; easing.type: Easing.InOutCubic } }
                 }
             }
@@ -1831,16 +2116,16 @@ PlasmaCore.Dialog {
         PlasmaCore.Dialog {
             id: padDlg
             visualParent: dlg.sideways ? null : dlg.sideAnchor     // set afresh as it opens (placeSides)
-            location: dlg.location
+            location: dlg.sideways ? dlg.location : PlasmaCore.Types.Floating
             type: PlasmaCore.Dialog.PopupMenu
             backgroundHints: PlasmaCore.Dialog.NoBackground
             hideOnWindowDeactivate: false
-            flags: Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+            flags: Qt.WindowStaysOnTopHint             // (takes the keyboard: a button's name is typed here)
             visible: false
-            onActiveChanged: if (!active) focusT.restart()
+            onActiveChanged: { dlg.settleFocus(); if (!active) focusT.restart() }
             mainItem: Item {
                 width: dlg.cardW + dlg.padGap      // Plasma puts it flush against the card: this is the gap
-                height: dlg.sideTop + dlg.padH + dlg.sideBottom
+                height: dlg.sideTop + dlg.padWinH + dlg.sideBottom
                 clip: true
                 // goes with the card as the menu closes: one stage on Windows, so the same fade, drop and shrink
                 // towards the card's middle
@@ -1851,8 +2136,8 @@ PlasmaCore.Dialog {
                 ]
                 Item {
                     id: padStage
-                    y: dlg.sideTop
-                    width: dlg.cardW; height: dlg.padH
+                    y: dlg.sideTop + (dlg.fromTop ? 0 : dlg.padWinH - height)
+                    width: dlg.cardW; height: dlg.padNow
                     x: dlg.sideRight ? dlg.padGap - 60 * (1 - dlg.padE) : 60 * (1 - dlg.padE)
                     opacity: dlg.padE
                     Rectangle {
@@ -1865,24 +2150,51 @@ PlasmaCore.Dialog {
                     }
                     Text {
                         x: 20; y: 14
-                        opacity: 0.8
+                        opacity: 0.8 * Math.max(0, Math.min(1, (dlg.padView + 4) / 24))
                         text: dlg.tr("Hidden \u00B7 drag here to hide, out to show")
                         font.family: dlg.textFont; font.pixelSize: 12
                         color: dlg.cSubOff
                     }
                     Item {
-                        anchors.centerIn: parent
+                        anchors.horizontalCenter: parent.horizontalCenter; y: dlg.padTop + (dlg.padView - height) / 2
                         width: 30; height: 30
                         visible: dlg.geoSpare.rows === 0
-                        opacity: dlg.dragKey !== "" ? 0.8 : 0.45
+                        opacity: (dlg.dragKey !== "" ? 0.8 : 0.45) * Math.max(0, Math.min(1, (dlg.padView - 40) / 30))
                         Behavior on opacity { NumberAnimation { duration: 160 * dlg.ds } }
                         Rectangle { anchors.centerIn: parent; width: 30; height: 2.6; radius: 1.3; color: dlg.cSubOff; antialiasing: true }
                         Rectangle { anchors.centerIn: parent; width: 2.6; height: 30; radius: 1.3; color: dlg.cSubOff; antialiasing: true }
                     }
                     // one entry per known item; shown while hidden (or held here by a drag)
-                    Repeater {
-                        model: dlg.avail
-                        PadEntry { required property string modelData; key: modelData }
+                    Item {
+                        id: padList
+                        readonly property real over: Math.max(0, 7 - dlg.padScroll)            // the handles stand out a little; scrolled, the caption stays clear
+                        y: dlg.padTop - over; width: parent.width; height: Math.max(0, dlg.padView + over + 8 + Math.min(22, dlg.boxNow / 2))      // on behind the form: cut off before it, a dark edge stood round it
+                        clip: dlg.dragKey === ""                  // a dragged one goes anywhere
+                        z: dlg.dragKey !== "" ? 45 : 0
+                        WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: w => dlg.padWheel(w) }
+                        Item {
+                            y: padList.over - dlg.padTop - dlg.padScroll
+                            width: parent.width
+                            Repeater {
+                                model: dlg.avail
+                                PadEntry { required property string modelData; key: modelData }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: dlg.padMax > 0 && dlg.padView > 30
+                        x: parent.width - 7; width: 3; radius: 1.5; color: "#5a5560"
+                        height: Math.max(16, dlg.padView * dlg.padView / Math.max(1, dlg.geoSpare.h))
+                        y: dlg.padTop + (dlg.padMax > 0 ? dlg.padScroll / dlg.padMax : 0) * (dlg.padView - height)
+                    }
+                    AddButton {
+                        id: addB
+                        visible: dlg.hasAdd
+                        z: 40
+                        anchors.fill: parent; anchors.margins: 12
+                        menu: dlg
+                        focus: true
+                        Component.onCompleted: dlg.addForm = addB
                     }
                 }
             }
@@ -1890,8 +2202,8 @@ PlasmaCore.Dialog {
         // the settings card: its own popup on the card's left too, as tall as it gets with its tallest section open
         PlasmaCore.Dialog {
             id: setDlg
-            visualParent: dlg.sideways ? null : dlg.sideAnchor
-            location: dlg.location
+            visualParent: dlg.sideways ? null : dlg.setAnchor
+            location: dlg.sideways ? dlg.location : PlasmaCore.Types.Floating
             type: PlasmaCore.Dialog.PopupMenu
             backgroundHints: PlasmaCore.Dialog.NoBackground
             hideOnWindowDeactivate: false
@@ -1900,7 +2212,7 @@ PlasmaCore.Dialog {
             onActiveChanged: if (!active) focusT.restart()
             mainItem: Item {
                 width: dlg.cardW + dlg.padGap
-                height: dlg.sideTop + Math.max(dlg.cardH, settingsCard.fullH) + dlg.sideBottom
+                height: dlg.sideTop + Math.max(dlg.cardShownH, settingsCard.fullH) + dlg.sideBottom
                 clip: true
                 // goes with the card as the menu closes: one stage on Windows, so the same fade, drop and shrink
                 // towards the card's middle
@@ -1915,7 +2227,7 @@ PlasmaCore.Dialog {
                     orbit: dlg.orbit
                     on: dlg.setOn
                     y: dlg.sideTop
-                    width: dlg.cardW; height: Math.max(dlg.cardH, settingsCard.fullH)
+                    width: dlg.cardW; height: Math.max(dlg.cardShownH, settingsCard.fullH)
                     x: dlg.sideRight ? dlg.padGap - 60 * (1 - dlg.setE) : 60 * (1 - dlg.setE)
                     opacity: dlg.setE
                 }
@@ -1929,6 +2241,7 @@ PlasmaCore.Dialog {
         }
         // edit-mode animations (a Dialog only takes Items as children)
             Timer { id: focusT; interval: 120; onTriggered: dlg.checkFocus() }
+            Timer { id: backT; interval: 1500; onTriggered: dlg.settleFocus() }
         Timer {
             id: flipT
             interval: dlg.actionIdx === 0 ? 4000 : 2600
@@ -1943,8 +2256,8 @@ PlasmaCore.Dialog {
             ScriptAction { script: if (padAnim.to === 0) padDlg.visible = false }
         }
         Timer { id: movingT; interval: 400; onTriggered: if (!dlg.editing) dlg.moving = false }
-        width: dlg.em * 2 + dlg.cardW
-        height: card.height + (dlg.sideways ? 0 : dlg.gap)       // beside a side panel the card ends at the widget's foot
+        width: (dlg.em * 2 + dlg.cardW) * dlg.fitBox
+        height: dlg.stageH * dlg.fitBox + (dlg.sideways ? 0 : dlg.gap)       // beside a side panel the card ends at the widget's foot
         focus: true
         Keys.onEscapePressed: {
             if (dlg.setOn) dlg.setSettings(false)
@@ -2000,6 +2313,8 @@ PlasmaCore.Dialog {
             target: dlg.orbit
             function onGhItemsChanged() { dlg.syncTiles() }
             function onKbSyncChanged() { dlg.syncTiles() }
+            function onScriptsChanged() { dlg.syncTiles() }
+            function onHubOkChanged() { dlg.syncTiles() }
             function onDgpuKbdChanged() { dlg.syncTiles() }
             function onNoDgpuChanged() { dlg.syncTiles(); dlg.updateAvail() }
             function onDeviceChanged() { dlg.syncTiles() }
@@ -2020,12 +2335,14 @@ PlasmaCore.Dialog {
         // circle. It carries the open / close animation.
         Item {
             id: card
-            width: content.width
+            width: dlg.em * 2 + dlg.cardW
             height: dlg.stageH
-            y: dlg.fromTop ? dlg.gap : 0
+            x: width * (dlg.fitBox - dlg.fit) / 2
+            y: dlg.fromTop ? dlg.gap : height * (dlg.fitBox - dlg.fit)
             transform: [
                 Scale { id: cardScale; origin.x: dlg.cardX + dlg.cardW / 2; origin.y: dlg.fromTop ? 0 : card.height },
-                Translate { id: cardShift }
+                Translate { id: cardShift },
+                Scale { xScale: dlg.fit; yScale: dlg.fit }
             ]
             Rectangle {
                 id: cardBg
@@ -2051,15 +2368,17 @@ PlasmaCore.Dialog {
                     Pill {
                         id: gpuPill
                         anchors.fill: parent
-                        color: dlg.orbit ? dlg.orbit.modeColor(dlg.gpuShown) : "#f5d361"
-                        title: !dlg.orbit ? "" : dlg.orbit.gpuUnknown && !dlg.orbit.reqGpu ? "\u2013" : dlg.orbit.modeName(dlg.gpuShown)
+                        rest: dlg.orbit ? dlg.orbit.modeColor(dlg.gpuShown) : "#f5d361"
+                        going: dlg.gpuGoing
+                        goFrom: dlg.orbit ? dlg.orbit.modeColor(dlg.orbit.pending || dlg.orbit.mode) : rest
+                        goTo: rest
+                        stepping: dlg.gpuPick !== ""
+                        title: !dlg.orbit ? "" : dlg.orbit.gpuUnknown && !dlg.orbit.reqGpu && !dlg.gpuPick ? "\u2013" : dlg.orbit.modeName(dlg.gpuShown)
                         order: dlg.gpuOrder.indexOf(dlg.gpuShown)
-                        sub: !dlg.orbit ? "" : dlg.orbit.reqGpu ? (dlg.orbit.pending && dlg.orbit.reqGpu === dlg.orbit.mode ? "Cancelling\u2026" : "Switching\u2026")
-                             : dlg.orbit.pending ? (dlg.orbit.pending === "eco" && dlg.orbit.ecoLogoutReady
-                                                    && !dlg.orbit.crossesMux(dlg.orbit.mode, "eco") ? "Logout or reboot" : "After reboot")
-                             : "GPU mode"
+                        sub: !dlg.orbit ? "" : dlg.gpuGoing ? (dlg.gpuShown === dlg.orbit.mode && dlg.orbit.pending ? "Cancelling\u2026" : "Switching\u2026")
+                             : dlg.gpuShown === dlg.orbit.mode ? "GPU mode"
+                             : dlg.gpuShown === "eco" && dlg.orbit.ecoLogoutReady && !dlg.orbit.crossesMux(dlg.orbit.mode, "eco") ? "Logout or reboot" : "After reboot"
                         busy: dlg.orbit ? dlg.orbit.reqGpu !== "" : false
-                        pulsing: busy
                         canPrev: dlg.open && dlg.gpuStep(-1) !== null
                         canNext: dlg.open && dlg.gpuStep(1) !== null
                         selected: dlg.keyNav && dlg.keyPill === 0 && !gpuPill.pointerOver && !profPill.pointerOver
@@ -2073,22 +2392,20 @@ PlasmaCore.Dialog {
                     Pill {
                         id: profPill
                         anchors.fill: parent
-                        color: dlg.profileColor(dlg.profShown)
-                        title: !dlg.orbit ? "" : dlg.orbit.profileUnknown ? "\u2013" : dlg.orbit.profileName(dlg.profShown)
+                        rest: dlg.profileColor(dlg.profShown)
+                        going: dlg.profGoing
+                        goFrom: dlg.profileColor(dlg.orbit ? dlg.orbit.profile : 1)
+                        goTo: rest
+                        stepping: dlg.profPick >= 0
+                        title: !dlg.orbit ? "" : dlg.orbit.profileUnknown && !dlg.profGoing ? "\u2013" : dlg.orbit.profileName(dlg.profShown)
                         order: dlg.profShown
-                        sub: dlg.orbit && dlg.orbit.reqProfile >= 0 ? "Switching\u2026" : "Power profile"
-                        busy: dlg.orbit ? dlg.orbit.reqProfile >= 0 : false
+                        sub: dlg.profGoing ? "Switching\u2026" : "Profile"
                         canPrev: dlg.open && dlg.profStep(-1) !== null
                         canNext: dlg.open && dlg.profStep(1) !== null
                         selected: dlg.keyNav && dlg.keyPill === 1 && !gpuPill.pointerOver && !profPill.pointerOver
                         onHovered: dlg.keyPill = 1
                         onPrev: dlg.profGo(-1)
                         onNext: dlg.profGo(1)
-                        Connections {
-                            target: dlg.orbit
-                            function onProfileLanded() { profPill.stripesLand() }
-                            function onProfileFailed() { profPill.stripesFail() }
-                        }
                     }
             }
             Slot {
@@ -2175,6 +2492,8 @@ PlasmaCore.Dialog {
                 key: "upd"
                     BarPill {
                         id: updBar
+                        plainSub: true
+                        chevColor: dlg.orbit.cBalanced
                         compactDrop: 2               // 2 cells: the first two counts
                         onCompactChanged: dlg.refreshUpdates()
                         plain: dlg.editing || dlg.moving
@@ -2197,6 +2516,8 @@ PlasmaCore.Dialog {
                         sub: model.sub
                         on: model.on
                         active: model.en
+                        tone: model.tone
+                        pulse: model.pulse
                         onClicked: dlg.tileClicked(model.key, model.ghId, model.ghLabel)
                     }
                 }

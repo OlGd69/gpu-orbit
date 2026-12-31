@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPU Orbit: the two ways to Eco when G-Helper can't switch live (the dGPU driver is in use).
+"""GPU Orbit: the ways to Eco when G-Helper can't switch live (the dGPU driver is in use).
 
   eco.py unlatch   G-Helper refuses Eco for the rest of a boot once MUX=0 was written in it
                    ("mux_zero_latched_boot_id" = this boot), even after GPU Orbit's MUX write-back has put
@@ -7,6 +7,9 @@
                    and the last MUX write this boot (G-Helper's or GPU Orbit's) is 1: stop G-Helper, clear that
                    one key (atomic, every other byte kept), start G-Helper, and click its "GPU: Eco" entry
                    again so G-Helper schedules Eco itself.
+  eco.py eco       The menu's own Eco after Ultimate was picked in this boot: the same, but before asking, so G-Helper has
+                   nothing to refuse and says nothing. A queued Ultimate is taken back first (G-Helper's "GPU: Standard",
+                   then muxfix.sh if G-Helper skipped the write).
   eco.py logout    start gpu-orbit-eco-logout.service (root, through polkit; it waits for the session to end,
                    then applies G-Helper's scheduled Eco), and only if that worked, ask Plasma to log out.
 
@@ -57,37 +60,32 @@ def trigger():
         return ""
 
 
-def eco_entry():
+def entry(start):
     _, o = sh(["python3", os.path.join(HERE, "ghmenu.py"), "list"], 10)
     try:
         items = json.loads(o).get("items", [])
     except ValueError:
         return None
     for it in items:
-        if it.get("label", "").startswith("GPU: Eco"):
+        if it.get("label", "").startswith(start):
             return it
     return None
 
 
-def unlatch():
-    if trigger() in ("eco", "1"):
-        out(True, "Eco already scheduled")
-    try:
-        text = open(CONFIG).read()
-    except OSError as e:
-        out(False, f"G-Helper's config unreadable ({e.strerror})")
-    m = re.search(r'"mux_zero_latched_boot_id"\s*:\s*"([0-9a-f-]*)"', text)
-    if not m or m.group(1) != boot_id():
-        out(False, "no MUX=0 latch for this boot: nothing to clear")
-    g = re.search(r'"gpu_mode"\s*:\s*"([A-Za-z]*)"', text)
-    if not g or g.group(1).lower() != "eco":
-        out(False, f"G-Helper doesn't want Eco ({g.group(1) if g else '?'})")
-    if trigger() in ("eco", "1"):
-        out(True, "Eco already scheduled")
-    mux = last_mux_write()
-    if mux != "1":
-        out(False, f"last MUX write this boot is '{mux}', not 1: G-Helper is right to refuse Eco")
+def click(it):
+    sh(["python3", os.path.join(HERE, "ghmenu.py"), "click", str(it["id"]), it["label"]], 10)
 
+
+def config():
+    """(the whole text, does the latch name this boot, the mode G-Helper wants)"""
+    text = open(CONFIG).read()
+    m = re.search(r'"mux_zero_latched_boot_id"\s*:\s*"([0-9a-f-]*)"', text)
+    g = re.search(r'"gpu_mode"\s*:\s*"([A-Za-z]*)"', text)
+    return text, bool(m) and m.group(1) == boot_id(), g.group(1).lower() if g else "?"
+
+
+def clear_latch():
+    """Restart G-Helper without its note. Its menu is back a few seconds later: the Eco entry, or None."""
     # stop G-Helper first: it may save its in-memory config (latch included) as it exits
     sh(["systemctl", "--user", "stop", UNIT], 30)
     text = open(CONFIG).read()
@@ -100,17 +98,69 @@ def unlatch():
         os.chmod(tmp, st.st_mode & 0o7777)
         os.replace(tmp, CONFIG)
     sh(["systemctl", "--user", "start", UNIT], 30)
-
-    # G-Helper's tray menu comes up a few seconds after it starts; then ask for Eco again
-    ent = None
     for _ in range(30):
         time.sleep(1)
-        ent = eco_entry()
-        if ent:
-            break
+        e = entry("GPU: Eco")
+        if e:
+            return e
+    return None
+
+
+def eco():
+    try:
+        _, latched, want = config()
+    except OSError as e:
+        out(False, f"G-Helper's config unreadable ({e.strerror})")
+    e = entry("GPU: Eco")
+    if not latched:
+        if not e:
+            out(False, "G-Helper's menu has no Eco")
+        click(e)
+        out(True, "nothing to clear, Eco asked for")
+    if last_mux_write() != "1":
+        # Ultimate is still queued. Back to Standard first, as G-Helper sees it and in the firmware
+        if want == "ultimate":
+            s = entry("GPU: Standard")
+            if not s:
+                out(False, "G-Helper's menu has no Standard")
+            click(s)
+            for _ in range(20):
+                time.sleep(0.5)
+                if config()[2] == "standard":
+                    break
+            else:
+                out(False, "G-Helper didn't go back to Standard")
+        if last_mux_write() != "1":
+            _, o = sh(["sh", os.path.join(HERE, "muxfix.sh"), "1"], 10)
+            if not o.startswith("ok 1"):
+                out(False, f"the MUX couldn't be put back ({o.strip() or 'no answer'})")
+    e = clear_latch()
+    if not e:
+        out(False, "G-Helper restarted, but its menu didn't come up")
+    click(e)
+    out(True, "latch cleared, Eco asked for once")
+
+
+def unlatch():
+    if trigger() in ("eco", "1"):
+        out(True, "Eco already scheduled")
+    try:
+        _, latched, want = config()
+    except OSError as e:
+        out(False, f"G-Helper's config unreadable ({e.strerror})")
+    if not latched:
+        out(False, "no MUX=0 latch for this boot: nothing to clear")
+    if want != "eco":
+        out(False, f"G-Helper doesn't want Eco ({want})")
+    mux = last_mux_write()
+    if mux != "1":
+        out(False, f"last MUX write this boot is '{mux}', not 1: G-Helper is right to refuse Eco")
+    ent = clear_latch()
+    if trigger() in ("eco", "1"):               # it does that by itself as it starts
+        out(True, "latch cleared, G-Helper scheduled Eco")
     if not ent:
         out(False, "G-Helper restarted, but its menu didn't come up to re-send Eco")
-    sh(["python3", os.path.join(HERE, "ghmenu.py"), "click", str(ent["id"]), ent["label"]], 10)
+    click(ent)
     for _ in range(15):
         time.sleep(1)
         if trigger() in ("eco", "1"):
@@ -156,7 +206,9 @@ if __name__ == "__main__":
     fcntl.flock(lock, fcntl.LOCK_EX)
     if what == "unlatch":
         unlatch()
+    elif what == "eco":
+        eco()
     elif what == "logout":
         logout()
     else:
-        out(False, "usage: eco.py unlatch | logout")
+        out(False, "usage: eco.py eco | unlatch | logout")

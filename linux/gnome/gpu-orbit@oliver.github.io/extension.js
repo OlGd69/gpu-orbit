@@ -113,7 +113,7 @@ class Orbit extends PanelMenu.Button {
         const p = Math.max(0, Math.min(2, s.profile | 0));
         this._from = {...this._now};
         this._to = {fill: p + 1, ring: PROFILE[p], core: MODE[s.mode] || MODE.hybrid, gi: GI[s.mode] ?? 1,
-                    hollow: s.mode === 'hybrid' && !s.awake ? 1 : 0};
+                    hollow: s.mode === 'eco' || s.mode === 'hybrid' && !s.awake ? 1 : 0};
         this._t0 = GLib.get_monotonic_time();
         if (!this._tick) this._tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._step());
     }

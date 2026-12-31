@@ -163,7 +163,7 @@ partial class Setup
         Later(2300, () =>
         {
             running = to; target = -1; ShowGpu(); gpuBusy = false;
-            orbit.Mode(to, C.Mode[to], 0); label.Land(C.ModeName(to), C.Mode[to]);
+            orbit.Mode(to, C.Mode[to], to == 0 ? 1 : 0); label.Land(C.ModeName(to), C.Mode[to]);
         });
     }
     void AskProfile(int to)
@@ -295,7 +295,7 @@ partial class Setup
         if (n == 0) { limit = inForce = 100; fn.On = false; kb.On = true; flash.On = opt.On = false; label.Slot.Auto(false, C.Mode[1]); power0 = 1; orbit.Profile(1); }
         if (n == 3) { limit = inForce = 100; }
         running = mode;
-        orbit.Mode(mode, C.Mode[mode], 0); label.Turn(C.ModeName(mode), C.Mode[mode]);
+        orbit.Mode(mode, C.Mode[mode], mode == 0 ? 1 : 0); label.Turn(C.ModeName(mode), C.Mode[mode]);
         void Now() { ShowGpu(true); ShowProfile(true); ShowTiles(true); ShowHealth(true); ShowPower(true); }
         if (from < 0) { Now(); label.Jump(C.ModeName(mode), C.Mode[mode]); label.Slot.Clear(); } else A.After("set", 155, Now);       // once the old rows are gone
     }

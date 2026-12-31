@@ -420,6 +420,33 @@ class Job:
         self.t_ref = None
         self.fp_refs = 0
         self.p["left"] = -1
+        self.told, self.told_at, self.more = -1, 0.0, None      # the time left shown last, and a longer one waiting its 3 s
+        self.lock = threading.RLock()
+
+    def settle(self, left):
+        """A longer time left shows only once it has lasted 3 s (a slow moment isn't one); a shorter one at once."""
+        now = time.monotonic()
+        if self.told >= 0 and left > self.told:
+            if self.more is None:
+                self.more = now
+            if now - self.more < 3:
+                return self.told
+        self.more, self.told = None, left
+        return left
+
+    def within(self):
+        """How much of its usual time the current Flatpak has had (0..0.95), or half when none was ever timed."""
+        per = self.times.get("fp_ref")
+        if not per or not self.t_ref:
+            return 0.5
+        return min(0.95, (time.monotonic() - self.t_ref) / per)
+
+    def beat(self, stop):
+        """Between two lines of output the bar and the time left go on too."""
+        while not stop.wait(1):
+            with self.lock:
+                if self.p["phase"] == "flatpak":
+                    self.write(True)
 
     def weights(self):
         # the bar fills across the whole job, each part weighted by its package count
@@ -491,9 +518,15 @@ class Job:
             pass
 
     def write(self, force=False):
+        with self.lock:
+            self.put(force)
+
+    def put(self, force):
         s, f = self.weights()
-        self.p["left"] = self.left()
-        self.p["frac"] = round((s * self.sys_frac + f * self.fp_frac) / max(1, s + f), 4)
+        self.p["left"] = self.settle(self.left())
+        if self.p["phase"] == "flatpak" and self.fp_frac < 1 and self.p["done"] > 0:
+            self.fp_frac = (self.p["done"] - 1 + self.within()) / max(1, self.p["total"])
+        self.p["frac"] = max(self.p["frac"], round((s * self.sys_frac + f * self.fp_frac) / max(1, s + f), 4))      # never back
         self.p["t"] = time.time()
         now = time.monotonic()
         if force or now - self.last > 0.25:
@@ -584,11 +617,16 @@ class Job:
             if k != self.p["done"]:
                 self.t_ref = time.monotonic()
                 self.fp_refs = max(self.fp_refs, k)
-            self.p["done"], self.p["total"] = k, n
-            self.fp_frac = (k - 1) / max(1, n) + 0.5 / max(1, n)
-            self.write()
+            with self.lock:
+                self.p["done"], self.p["total"] = k, n
+                self.write()
 
-        rc = self.stream(["flatpak", "update", "-y", "--noninteractive"], log, line)
+        stop = threading.Event()
+        threading.Thread(target=self.beat, args=(stop,), daemon=True).start()
+        try:
+            rc = self.stream(["flatpak", "update", "-y", "--noninteractive"], log, line)
+        finally:
+            stop.set()
         if rc != 0:
             return "failed"
         self.fp_frac = 1.0

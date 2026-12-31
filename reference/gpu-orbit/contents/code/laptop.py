@@ -10,6 +10,7 @@ which charge limits G-Helper takes, which laptops have a dGPU's switches without
 
 Device record: {"model", "gpu", "dgpu", "eco", "mux", "keyboard", "lights", "limits", "noLimit", "charger", "meter",
 "fnLock", "tested", "canQueue", "helper", "ghelper", "os", "sim", "channel", "prefs", "signIn"}
+  accent    the desktop's accent colour, "#rrggbb" or ""
   signIn    how polkit lets you in, in the order it asks: any of "face" (Howdy, Gaze), "finger" (fprintd, with a
             finger enrolled), "key" (a U2F key), then "password", always last. Read from polkit's PAM stack.
   keyboard  rgb: one colour for all keys. zones: four parts with a colour each. keys: a colour per key.
@@ -17,7 +18,7 @@ Device record: {"model", "gpu", "dgpu", "eco", "mux", "keyboard", "lights", "lim
   prefs     {"language": "" or a code, "appUpdates", "orbitUpdates"}: kept in setup.json, which the
             setup writes too
 """
-import glob, json, os, re, shutil, subprocess, sys, time
+import configparser, glob, json, os, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.expanduser("~/.local/share/gpu-orbit")
@@ -291,6 +292,7 @@ def record(battery=None, menu=None):
         "channel": channel(),
         "prefs": prefs(),
         "signIn": sign_in(),
+        "accent": "" if s else accent(),
     })
     import desks, updates
     d["updates"] = updates.sources()
@@ -298,6 +300,34 @@ def record(battery=None, menu=None):
     return d
 
 
+def accent():
+    """The desktop's accent colour (Plasma, GNOME 47 and later, any other that tells the settings portal) as "#rrggbb", or ""."""
+    import desks
+    if desks.now() == "plasma":              # what was picked, as it is: Plasma tells the portal a toned down one
+        c = configparser.RawConfigParser(strict=False, interpolation=None, delimiters=("=",), comment_prefixes=("#",))
+        c.optionxform = str
+        try:
+            c.read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeglobals"), encoding="utf-8")
+            v = [int(x) for x in c.get("General", "AccentColor", fallback="").split(",")[:3]]
+            if len(v) == 3 and all(0 <= x <= 255 for x in v):
+                return "#%02x%02x%02x" % tuple(v)
+        except (UnicodeDecodeError, configparser.Error, ValueError):
+            pass
+    try:
+        from gi.repository import Gio, GLib
+        v = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
+            "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "Read",
+            GLib.Variant("(ss)", ("org.freedesktop.appearance", "accent-color")), None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+        if len(v) == 3 and all(0 <= x <= 1 for x in v):        # out of range: none chosen
+            _accent[0] = "#%02x%02x%02x" % tuple(round(x * 255) for x in v)
+        else:
+            _accent[0] = ""
+    except Exception:
+        pass                                 # no answer: the last one stays
+    return _accent[0]
+
+
+_accent = [""]
 PAM_DIRS = ("/etc/pam.d", "/usr/lib/pam.d", "/usr/share/pam.d")
 FACE = ("pam_howdy", "pam_gaze")
 _sign_in = [0.0, ["password"]]

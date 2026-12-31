@@ -371,7 +371,7 @@ Item {
         captionTo(to === 0 ? "c.eco" : "c.hybrid")
         later(2300, () => {
             running = to; target = -1; gpuBusy = false
-            if (orbit) orbit.mode(to, 0)
+            if (orbit) orbit.mode(to)
             land(modeName(to), modeC[to])
         })
     }
@@ -444,7 +444,7 @@ Item {
         if (n === 0) { limit = inForce = 100; fn.on = false; kb.on = true; flash.on = opt.on = false; power0 = 1; if (orbit) orbit.profile(1) }
         if (n === 3) limit = inForce = 100
         running = mode
-        if (orbit) orbit.mode(mode, 0)
+        if (orbit) orbit.mode(mode)
         if (from < 0) jump(modeName(mode), modeC[mode]); else turnTo(modeName(mode), modeC[mode])
     }
     // goes along the menu to a scene's rows

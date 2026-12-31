@@ -34,6 +34,19 @@ static class Sim
     /// <summary>For tests: beside the real helper, on a pipe of its own that no widget listens to.</summary>
     public static readonly string Apart = On && Environment.GetCommandLineArgs().Contains("--apart") ? "-simulated-" + Name : "";
 
+    /// <summary>What a simulated laptop picks as an icon: an orange ring.</summary>
+    public static (byte[], int, int) Picture()
+    {
+        const int s = 96;
+        var px = new byte[s * s * 4];
+        for (int i = 0; i < s * s; i++)
+        {
+            double d = Math.Sqrt(Math.Pow(i % s - 47.5, 2) + Math.Pow(i / s - 47.5, 2));
+            if (d is < 46 and > 24) { px[i * 4] = 40; px[i * 4 + 1] = 140; px[i * 4 + 2] = 255; px[i * 4 + 3] = 255; }
+        }
+        return (px, s, s);
+    }
+
     static string Chosen()
     {
         var a = Environment.GetCommandLineArgs();
@@ -44,7 +57,7 @@ static class Sim
     static readonly object gate = new();
     static readonly Random dice = new(7);
     static int eco, mux = 1, muxNext = -1;
-    static string source = "";
+    static string source = "", cooling = "ok";
     static double pct, watts;
     static long pctAt;
     static readonly DateTime started = DateTime.UtcNow;
@@ -52,6 +65,8 @@ static class Sim
     /// <summary>A fresh folder with a G-Helper config and a year of battery history.</summary>
     public static void Prepare()
     {
+        // without --simulate the paths below are the real ones: G-Helper's settings and its log
+        if (!On || !GhConfig.PathName.StartsWith(Dir, StringComparison.OrdinalIgnoreCase) || !GhSetting.LogPath.StartsWith(Dir, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("not a simulated laptop");
         if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
         Directory.CreateDirectory(Dir);
         (source, pct) = (It.Source, It.Pct);
@@ -59,6 +74,9 @@ static class Sim
         SaveConfig(new JsonObject
         {
             ["gpu_mode"] = eco == 1 ? 0 : 1, ["gpu_auto"] = It.Auto ? 1 : 0, ["performance_mode"] = GhMode(It.Profile), ["charge_limit"] = It.Limit,
+            // three custom modes on one of them; G-Helper has hotkeys for the first two
+            ["mode_base_3"] = Name == "strix" ? 0 : -1, ["mode_name_3"] = "Custom 1", ["mode_base_4"] = Name == "strix" ? 1 : -1, ["mode_name_4"] = "Render overnight, fans up",
+            ["mode_base_5"] = Name == "strix" ? 2 : -1, ["mode_name_5"] = "Library",
             ["fn_lock"] = 0, ["aura_mode"] = 0, ["backlight_type"] = It.Backlight, ["aura_color"] = unchecked((int)0xff000000) | It.KeyColor, ["keyboard_brightness"] = 2, ["keyboard_brightness_ac"] = 3,
         });
         File.WriteAllText(GhSetting.LogPath, "");
@@ -72,7 +90,7 @@ static class Sim
         Log.Info($"simulated laptop: {Name} ({It.Model})");
     }
 
-    static int GhMode(int profile) => profile switch { 0 => 2, 2 => 1, _ => 0 };
+    static int GhMode(int profile) => profile switch { 0 => 2, 1 => 0, 2 => 1, _ => profile };
     static JsonObject Config() => (JsonObject)JsonNode.Parse(File.ReadAllText(GhConfig.PathName))!;
     static void SaveConfig(JsonObject j)
     {
@@ -93,6 +111,9 @@ static class Sim
     {
         GpuOrbit.Acpi.GPUEco => It.Eco ? eco : -65536,
         GpuOrbit.Acpi.GPUMux => It.Mux ? mux : -65536,
+        0x00120094 => cooling is "cputemp" or "all" ? -65536 : cooling == "stopped" ? 91 : 52 + dice.Next(9),
+        0x00110013 => cooling is "cpufan" or "fans" or "all" ? -65536 : cooling == "stopped" ? 0 : 24 + dice.Next(3),
+        0x00110014 => It.Gpu == "" || cooling is "gpufan" or "fans" or "all" ? -65536 : 25 + dice.Next(3),
         0x0012006C => It.ChargerKnown ? (source == "usbc" ? 2 : source == "adapter" ? 1 : 0) : -65536,
         _ => -65536,
     };
@@ -143,9 +164,11 @@ static class Sim
         return "sent";
     }
 
-    public static string SetProfile(string p)
+    static int profileAsks;
+    public static string SetProfile(int id)
     {
-        Later(0.9, () => SetConfig("performance_mode", GhMode(p == "silent" ? 0 : p == "turbo" ? 2 : 1)));
+        int ask = ++profileAsks;             // two in quick succession: the later one counts, whichever timer fires first
+        Later(0.9, () => { if (ask == profileAsks) SetConfig("performance_mode", GhMode(id)); });
         return "sent";
     }
 
@@ -183,8 +206,9 @@ static class Sim
                 Later(3, () => { eco = OnAC ? 0 : 1; SetConfig("gpu_mode", OnAC ? 1 : 0); });
         }
         else if (a is ["charge", var n] && double.TryParse(n, NumberStyles.Float, CultureInfo.InvariantCulture, out double p)) lock (gate) pct = Math.Clamp(p, 0, 100);
+        else if (a is ["cooling", "ok" or "cpufan" or "gpufan" or "fans" or "cputemp" or "all" or "stopped"]) cooling = a[1];
         else if (a is ["update"]) { Offer = ("2.0", "ready"); Updates.Publish(); }
-        else return "usage: sim plug usbc|adapter|battery, sim charge <percent>, or sim update";
+        else return "usage: sim plug usbc|adapter|battery, sim charge <percent>, sim cooling cpufan|gpufan|fans|cputemp|all|stopped|ok, or sim update";
         return "ok";
     }
 }

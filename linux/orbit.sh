@@ -85,7 +85,7 @@ PYEND
 import json, re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 a = s.index("kWords[][kLangCount] = {"); b = s.index("\n};", a)
-rows = [[json.loads('"' + v + '"') for v in re.findall(r'L"((?:[^"\\]|\\.)*)"', r)] for r in re.findall(r'\{(L".*?)\},', s[a:b])]
+rows = [[json.loads('"' + v + '"') for v in re.findall(r'L"((?:[^"\\]|\\.)*)"', r)] for r in re.findall(r'\{((?:L"(?:[^"\\]|\\.)*"\s*,?\s*)+)\}', s[a:b])]
 assert all(len(r) == 9 for r in rows), [r[0] for r in rows if len(r) != 9]
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write("// Made by linux/orbit.sh strings from kWords in windhawk/gpu-orbit.wh.cpp: don't edit here.\n.pragma library\n")
@@ -174,6 +174,9 @@ release)
     "$0" strings >/dev/null
     [ -z "$(git -C "$ROOT" status --porcelain)" ] || { git -C "$ROOT" status --short; echo "Making the translations changed these: commit them, then linux/orbit.sh public."; exit 1; }
     tree=$(public_tree)
+    # every public release has a version number of its own; builds only count the work between two of them
+    ! gh api "repos/$PUB/releases" --paginate -q '.[] | select(.draft | not) | .assets[].name' | grep -qE "^gpu-orbit[-_]${VER//./\\.}-" \
+        || { echo "$VER is public already: raise the version in reference/gpu-orbit/metadata.json and set the build to 1."; exit 1; }
     git -C "$ROOT" fetch -q public
     [ "$(git -C "$ROOT" rev-parse 'public/main^{tree}')" = "$tree" ] || { echo "The public repo doesn't have this source: linux/orbit.sh public, then push it."; exit 1; }
     PUBC=$(git -C "$ROOT" rev-parse public/main)
@@ -187,10 +190,11 @@ release)
         echo "Added to the draft $INTO in $PUB: $(basename "$RPM"), $(basename "$DEB"), $(basename "$PKG"). Publish it when it's right."
         exit 0
     fi
-    TAG="plasma-$VER-$BUILD${BETA:+-beta}"
-    NOTE="GPU Orbit for Linux $VER build $BUILD${BETA:+ (beta)}, from commit ${PUBC:0:7}. Fedora: sudo dnf install ./$(basename "$RPM"). Debian 13 or Ubuntu 26.04 and later: sudo apt install ./$(basename "$DEB"). Arch: sudo pacman -U $(basename "$PKG"). Then open Orbit Setup."
+    NAME="$VER$([ "$BUILD" -le 1 ] || echo " build $BUILD")"
+    TAG="plasma-${NAME/ build /-}${BETA:+-beta}"
+    NOTE="GPU Orbit for Linux $NAME${BETA:+ (beta)}, from commit ${PUBC:0:7}. Fedora: sudo dnf install ./$(basename "$RPM"). Debian 13 or Ubuntu 26.04 and later: sudo apt install ./$(basename "$DEB"). Arch: sudo pacman -U $(basename "$PKG"). Then open Orbit Setup."
     gh release create "$TAG" "$RPM" "$DEB" "$PKG" -R "$PUB" --draft ${BETA:+--prerelease} --target "$PUBC" \
-        --title "Orbit for Linux${BETA:+ Beta} $VER build $BUILD" --notes "$NOTE"
+        --title "Orbit for Linux${BETA:+ Beta} $NAME" --notes "$NOTE"
     echo "Draft made in $PUB. Its files: $(basename "$RPM"), $(basename "$DEB"), $(basename "$PKG"). Publish it when it's right." ;;
 *)
     sed -n 2,12p "$0"; exit 2 ;;

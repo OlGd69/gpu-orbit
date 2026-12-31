@@ -39,6 +39,8 @@ static class Program
         if (args.Length == 2 && args[0] == Swap.Switch && int.TryParse(args[1], out int old))
             return Swap.Guard(old, Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "GpuOrbitHelper.exe"));
         if (args.Length > 0 && args[0] == Share.TaskSwitch) return Share.WorkFromTask(args[1..]);
+        if (args.Length > 0 && args[0] == AdminScripts.Switch) return AdminScripts.Keep(args[1..]);
+        if (args.Length > 0 && args[0] == AdminScripts.TaskSwitch) return AdminScripts.WorkFromTask();
         bool console = args.Contains("--console");
         if (console) { if (!Win.AttachConsole(-1)) Win.AllocConsole(); Log.Console = true; }
 
@@ -115,6 +117,14 @@ static class Program
                     }
                 }
                 catch (Exception e) { Log.Warn("battery: " + e.Message); }
+                // the fans and the temperature: a new fault scrolls past in red, then the widget says so while it lasts
+                if (engine.HardwareOk)
+                    try
+                    {
+                        if (Cooling.Poll(engine.Mode is "hybrid" or "ultimate"))
+                            EmitJob(new JsonObject { ["kind"] = "cooling", ["what"] = Cooling.Fault, ["fin"] = engine.Mode, ["kbd"] = "once " + Engine.LedFail });
+                    }
+                    catch (Exception e) { Log.Warn("cooling: " + e.Message); }
                 // from 15 s on: at sign-in G-Helper is still starting
                 if (!Sim.On) try { WidgetUpdate.Tick(); } catch (Exception e) { Log.Warn("widget update: " + e.Message); }
             }
@@ -186,6 +196,8 @@ static class Program
         list.Add(new JsonObject { ["t"] = "snap" });
         if (battery.Latest is JsonObject b) list.Add((JsonObject)b.DeepClone());
         if (Updates.Latest is JsonObject u) list.Add(u);
+        list.Add(Icons.Latest);                                    // before the buttons that use them
+        list.Add(Scripts.Latest);
         lock (undelivered)
         {
             foreach (var (at, job) in undelivered)
@@ -270,6 +282,8 @@ static class Program
             case "hello": widgetVersion = arg; WidgetUpdate.Hello(arg); return "ok";                  // the widget, as it connects: its version
             case "widget": return pipe.WidgetThere ? (widgetVersion + " " + WidgetUpdate.Trouble).Trim() : "none";      // the setup waits for it
             case "font": return Fonts.Command(arg, m => pipe.Broadcast(m));       // the settings window's two font buttons
+            case "script": return Scripts.Command(arg, m => pipe.Broadcast(m));       // the menu's own buttons
+            case "cooling": return arg == "help" ? Cooling.Help() : "usage: cooling help";      // the menu's "Show how?"
             case "ghelper": return arg == "get" ? GHelper.Get() : "usage: ghelper get";
             case "diagnostics":                                  // the settings window's "Copy diagnostics"
                 return Services.Copy(Services.Diagnostics(engine, battery, widgetVersion)) ? "copied" : "error: the clipboard is in use";
@@ -319,7 +333,12 @@ static class Program
             case "swipe":                     // act as a swipe over the pill under the pointer
                 pipe.Broadcast(new JsonObject { ["t"] = "swipe", ["dir"] = arg == "left" ? -1 : 1 });
                 return "ok";
-            case "testjob":       // debug: play a job on the widget (failed | limit | slow | notcharging | fnlock | fnunlock)
+            case "testjob":       // debug: play a job on the widget (failed | limit | slow | notcharging | fnlock | fnunlock | cooling)
+                if (arg == "cooling")
+                {
+                    EmitJob(new JsonObject { ["kind"] = "cooling", ["what"] = "all", ["fin"] = engine.Mode, ["kbd"] = "" });
+                    return "ok";
+                }
                 if (arg is "fnlock" or "fnunlock")
                 {
                     EmitJob(new JsonObject { ["kind"] = "fnlock", ["on"] = arg == "fnlock", ["fin"] = engine.Mode, ["kbd"] = "" });
@@ -363,13 +382,7 @@ static class Program
                 if (arg is not ("0" or "1")) return "usage: optimized 0|1";
                 return engine.SetOptimized(arg == "1");
             case "profile":
-                {
-                    string p = arg.ToLowerInvariant();
-                    string r = GHelper.SetProfile(p);
-                    if (r == "sent") engine.ExpectProfile(p == "silent" ? 0 : p == "turbo" ? 2 : 1);
-                    else engine.ForcePublish();
-                    return r;
-                }
+                return engine.SetProfile(arg.ToLowerInvariant());        // silent | balanced | turbo | a custom mode's number
             case "mux":
                 {
                     string r = engine.QueueMux(arg.ToLowerInvariant());

@@ -2,7 +2,7 @@
 // @id              gpu-orbit
 // @name            GPU Orbit
 // @description     GPU mode + power profile orbit for the Windows 11 taskbar (port of the GPU Orbit Plasma widget)
-// @version         0.48.0
+// @version         0.49.0
 // @author          Oliver
 // @include         explorer.exe
 // @architecture    x86-64
@@ -73,6 +73,8 @@ If the taskbar misbehaves: Windhawk -> this mod -> Disable.
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 
 #include <algorithm>
@@ -149,6 +151,7 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"GPU Orbit Helper not running", L"GPU Orbit Helper läuft nicht", L"GPU Orbit Helper est arrêté", L"GPU Orbit Helper no está en marcha", L"O GPU Orbit Helper não está em execução", L"GPU Orbit Helper 未运行", L"GPU Orbit Helper 未執行", L"GPU Orbit Helper が動いていません", L"GPU Orbit Helper çalışmıyor"},
     // the menu's pills and tiles
     {L"GPU mode", L"GPU-Modus", L"Mode GPU", L"Modo de GPU", L"Modo da GPU", L"显卡模式", L"顯示卡模式", L"GPU モード", L"GPU modu"},
+    {L"Profile", L"Profil", L"Profil", L"Perfil", L"Perfil", L"性能模式", L"效能模式", L"プロファイル", L"Profil"},
     {L"Power profile", L"Leistungsprofil", L"Profil d’alimentation", L"Perfil de energía", L"Perfil de energia", L"性能模式", L"效能模式", L"電源プロファイル", L"Güç profili"},
     {L"Switching…", L"Wird gewechselt…", L"Bascule en cours…", L"Cambiando…", L"Trocando…", L"正在切换…", L"正在切換…", L"切り替え中…", L"Geçiliyor…"},
     {L"Cancelling…", L"Wird abgebrochen…", L"Annulation…", L"Cancelando…", L"Cancelando…", L"正在取消…", L"正在取消…", L"取り消し中…", L"İptal ediliyor…"},
@@ -202,6 +205,12 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Confirm?", L"Sicher?", L"Confirmer ?", L"¿Confirmar?", L"Confirmar?", L"确认？", L"確認？", L"確認", L"Onaylıyor musun?"},
     // updates
     {L"Updates", L"Updates", L"Mises à jour", L"Actualizaciones", L"Atualizações", L"更新", L"更新", L"更新", L"Güncellemeler"},
+    {L"Needs you", L"Braucht dich", L"À faire", L"Te necesita", L"A fazer", L"需要你处理", L"需要你處理", L"要対応", L"Seni bekliyor"},
+    {L"1 app needs you", L"1 App braucht dich", L"1 app a besoin de vous", L"1 app te necesita", L"1 app precisa de você", L"1 个应用需要你处理", L"1 個應用程式需要你處理", L"要対応のアプリ 1 件", L"1 uygulama seni bekliyor"},
+    {L"{0} apps need you", L"{0} Apps brauchen dich", L"{0} apps ont besoin de vous", L"{0} apps te necesitan", L"{0} apps precisam de você", L"{0} 个应用需要你处理", L"{0} 個應用程式需要你處理", L"要対応のアプリ {0} 件", L"{0} uygulama seni bekliyor"},
+    {L"Update yourself", L"Selbst updaten", L"Mise à jour manuelle", L"Actualizar a mano", L"Atualizar à mão", L"请手动更新", L"請手動更新", L"手動で更新", L"Elle güncelle"},
+    {L"Update {0} yourself?", L"{0} selbst updaten?", L"Mettre à jour {0} vous-même ?", L"¿Actualizar {0} a mano?", L"Atualizar {0} à mão?", L"手动更新 {0}？", L"手動更新 {0}？", L"{0} を手動で更新しますか？", L"{0} elle güncellensin mi?"},
+    {L"opens its page", L"öffnet die Seite", L"ouvre sa page", L"abre su página", L"abre a página", L"会打开其页面", L"會開啟其頁面", L"ページを開きます", L"sayfasını açar"},
     {L"Up to date", L"Aktuell", L"À jour", L"Al día", L"Em dia", L"已是最新", L"已是最新", L"最新です", L"Güncel"},
     {L"1 update", L"1 Update", L"1 mise à jour", L"1 actualización", L"1 atualização", L"1 个更新", L"1 個更新", L"更新 1 件", L"1 güncelleme"},
     {L"{0} updates", L"{0} Updates", L"{0} mises à jour", L"{0} actualizaciones", L"{0} atualizações", L"{0} 个更新", L"{0} 個更新", L"更新 {0} 件", L"{0} güncelleme"},
@@ -217,7 +226,6 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Apps {0}", L"Apps {0}", L"Apps {0}", L"Apps {0}", L"Apps {0}", L"应用 {0}", L"程式 {0}", L"アプリ {0}", L"Uyg. {0}"},
     {L"Checked {0}", L"Geprüft {0}", L"Vérifié à {0}", L"Revisado {0}", L"Verificado {0}", L"检查于 {0}", L"檢查於 {0}", L"{0} に確認", L"Denetlendi {0}"},
     {L"Can’t check", L"Prüfen geht nicht", L"Vérification impossible", L"No se puede revisar", L"Não dá para verificar", L"无法检查", L"無法檢查", L"確認できません", L"Denetlenemiyor"},
-    {L"{0} held back", L"{0} zurückgestellt", L"{0} en attente", L"{0} en espera", L"{0} em espera", L"{0} 个暂缓", L"{0} 個暫緩", L"保留 {0} 件", L"{0} bekletiliyor"},
     {L"Not checked yet", L"Noch nicht geprüft", L"Pas encore vérifié", L"Sin revisar aún", L"Ainda não verificado", L"尚未检查", L"尚未檢查", L"未確認", L"Henüz denetlenmedi"},
     {L"Checking", L"Wird geprüft", L"Vérification", L"Revisando", L"Verificando", L"正在检查", L"正在檢查", L"確認中", L"Denetleniyor"},
     {L"Asking winget", L"Fragt winget", L"Via winget", L"Consulta winget", L"Consulta o winget", L"查询 winget", L"查詢 winget", L"winget に確認", L"winget soruluyor"},
@@ -243,6 +251,15 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Can’t read charging speed", L"Ladetempo nicht lesbar", L"Vitesse de charge illisible", L"No se lee la velocidad de carga", L"Velocidade de carga ilegível", L"无法读取充电速度", L"無法讀取充電速度", L"充電速度を読めません", L"Şarj hızı okunamıyor"},
     {L"Can’t read charger type", L"Ladegerättyp nicht lesbar", L"Type de chargeur illisible", L"No se lee el tipo de cargador", L"Tipo de carregador ilegível", L"无法读取充电器类型", L"無法讀取充電器類型", L"充電器の種類を読めません", L"Şarj aleti türü okunamıyor"},
     {L"Can’t read power draw", L"Verbrauch nicht lesbar", L"Consommation illisible", L"No se lee el consumo", L"Consumo ilegível", L"无法读取功耗", L"無法讀取功耗", L"消費電力を読めません", L"Güç tüketimi okunamıyor"},
+    {L"{0} fault: perform EC reset immediately", L"{0}: Fehler. Sofort EC-Reset durchführen", L"Panne : {0}. Faites un reset EC immédiatement", L"Fallo: {0}. Haz un reset del EC de inmediato", L"Falha: {0}. Faça um reset do EC imediatamente", L"{0}故障：请立即重置 EC", L"{0}故障：請立即重置 EC", L"{0}の異常：すぐに EC リセットを", L"{0} arızası: hemen EC sıfırlaması yapın"},
+    {L"{0} fault, reset EC", L"{0}: Fehler, EC zurücksetzen", L"Panne : {0}, reset EC", L"Fallo: {0}, reset del EC", L"Falha: {0}, reset do EC", L"{0}故障，请重置 EC", L"{0}故障，請重置 EC", L"{0}の異常、EC リセットを", L"{0} arızası, EC sıfırlayın"},
+    {L"Fan fault", L"Lüfterfehler", L"Ventilo HS", L"Fallo ventil.", L"Falha ventil.", L"风扇故障", L"風扇故障", L"ファン異常", L"Fan arızası"},
+    {L"Temp fault", L"Temp-Fehler", L"Temp. HS", L"Fallo temp.", L"Falha temp.", L"温度故障", L"溫度故障", L"温度異常", L"Isı arızası"},
+    {L"CPU fan", L"CPU-Lüfter", L"ventilateur CPU", L"ventilador de la CPU", L"ventoinha da CPU", L"CPU 风扇", L"CPU 風扇", L"CPU ファン", L"CPU fan"},
+    {L"GPU fan", L"GPU-Lüfter", L"ventilateur GPU", L"ventilador de la GPU", L"ventoinha da GPU", L"显卡风扇", L"顯示卡風扇", L"GPU ファン", L"GPU fan"},
+    {L"Fan", L"Lüfter", L"ventilateurs", L"ventiladores", L"ventoinhas", L"风扇", L"風扇", L"ファン", L"Fan"},
+    {L"CPU temperature", L"CPU-Temperatur", L"température CPU", L"temperatura de la CPU", L"temperatura da CPU", L"CPU 温度", L"CPU 溫度", L"CPU 温度", L"CPU sıcaklık"},
+    {L"Fan and temperature", L"Lüfter und Temperatur", L"ventilateurs et température", L"ventiladores y temperatura", L"ventoinhas e temperatura", L"风扇和温度", L"風扇和溫度", L"ファンと温度", L"Fan ve sıcaklık"},
     {L"1 app update failed", L"1 App-Update fehlgeschlagen", L"Échec d’une mise à jour d’app", L"Falló 1 actualización de app", L"1 atualização de app falhou", L"1 个应用更新失败", L"1 個應用程式更新失敗", L"アプリの更新 1 件が失敗", L"1 uygulama güncellenemedi"},
     {L"{0} app updates failed", L"{0} App-Updates fehlgeschlagen", L"Échec de {0} mises à jour d’apps", L"Fallaron {0} actualizaciones de apps", L"{0} atualizações de apps falharam", L"{0} 个应用更新失败", L"{0} 個應用程式更新失敗", L"アプリの更新 {0} 件が失敗", L"{0} uygulama güncellenemedi"},
     {L"Reboot to finish updating", L"Neustart schließt das Update ab", L"Redémarrez pour finir la mise à jour", L"Reinicia para terminar de actualizar", L"Reinicie para concluir a atualização", L"重启以完成更新", L"重新開機以完成更新", L"再起動して更新を完了", L"Güncelleme için yeniden başlat"},
@@ -260,11 +277,13 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Get it?", L"Holen?", L"L’obtenir ?", L"¿Obtener?", L"Obter?", L"获取？", L"取得？", L"入手しますか？", L"İndirilsin mi?"},
     {L"Open G-Helper?", L"G-Helper öffnen?", L"Ouvrir G-Helper ?", L"¿Abrir G-Helper?", L"Abrir o G-Helper?", L"打开 G-Helper？", L"開啟 G-Helper？", L"G-Helper を開きますか？", L"G-Helper açılsın mı?"},
     {L"Try again?", L"Nochmal versuchen?", L"Réessayer ?", L"¿Reintentar?", L"Tentar de novo?", L"重试？", L"重試？", L"もう一度試しますか？", L"Tekrar denensin mi?"},
+    {L"Show how?", L"Anleitung zeigen?", L"Voir comment ?", L"¿Ver cómo?", L"Ver como?", L"查看方法？", L"檢視方法？", L"手順を見ますか？", L"Nasıl yapılır?"},
     {L"Show log?", L"Protokoll zeigen?", L"Voir le journal ?", L"¿Ver el registro?", L"Ver o registro?", L"查看日志？", L"檢視記錄？", L"ログを見ますか？", L"Günlük gösterilsin mi?"},
     {L"Reboot now?", L"Jetzt neu starten?", L"Redémarrer maintenant ?", L"¿Reiniciar ahora?", L"Reiniciar agora?", L"立即重启？", L"立即重新開機？", L"今すぐ再起動しますか？", L"Şimdi yeniden başlatılsın mı?"},
     {L"Update it now?", L"Jetzt updaten?", L"Mettre à jour ?", L"¿Actualizar ahora?", L"Atualizar agora?", L"立即更新？", L"立即更新？", L"今すぐ更新しますか？", L"Şimdi güncellensin mi?"},
     {L"Stop it?", L"Beenden?", L"Arrêter ?", L"¿Detener?", L"Parar?", L"停止？", L"停止？", L"停止しますか？", L"Durdurulsun mu?"},
     {L"helper error", L"Helper-Fehler", L"erreur du helper", L"error del helper", L"erro do helper", L"个辅助程序错误", L"個輔助程式錯誤", L"件のヘルパーエラー", L"yardımcı hatası"},
+    {L"cooling fault", L"Kühlungsfehler", L"panne de refroidissement", L"fallo de refrigeración", L"falha de refrigeração", L"个散热故障", L"個散熱故障", L"件の冷却異常", L"soğutma arızası"},
     {L"G-Helper error", L"G-Helper-Fehler", L"erreur G-Helper", L"error de G-Helper", L"erro do G-Helper", L"个 G-Helper 错误", L"個 G-Helper 錯誤", L"件の G-Helper エラー", L"G-Helper hatası"},
     {L"GPU mode error", L"GPU-Modus-Fehler", L"erreur de mode GPU", L"error de modo de GPU", L"erro de modo da GPU", L"个显卡模式错误", L"個顯示卡模式錯誤", L"件の GPU モードエラー", L"GPU modu hatası"},
     {L"settings error", L"Einstellungsfehler", L"erreur de réglages", L"error de ajustes", L"erro de ajustes", L"个设置错误", L"個設定錯誤", L"件の設定エラー", L"ayar hatası"},
@@ -295,6 +314,8 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Settings", L"Einstellungen", L"Réglages", L"Ajustes", L"Ajustes", L"设置", L"設定", L"設定", L"Ayarlar"},
     {L"Same as Windows", L"Wie Windows", L"Comme Windows", L"Como Windows", L"Igual ao Windows", L"跟随 Windows", L"與 Windows 相同", L"Windows と同じ", L"Windows ile aynı"},
     {L"Font", L"Schrift", L"Police", L"Fuente", L"Fonte", L"字体", L"字型", L"フォント", L"Yazı tipi"},
+    {L"Appearance", L"Aussehen", L"Apparence", L"Apariencia", L"Aparência", L"外观", L"外觀", L"外観", L"Görünüm"},
+    {L"Color scheme", L"Farbschema", L"Palette de couleurs", L"Combinación de colores", L"Esquema de cores", L"配色方案", L"配色", L"配色", L"Renk düzeni"},
     {L"Position", L"Position", L"Position", L"Posición", L"Posição", L"位置", L"位置", L"位置", L"Konum"},
     {L"Services", L"Dienste", L"Services", L"Servicios", L"Serviços", L"服务", L"服務", L"サービス", L"Hizmetler"},
     {L"Features", L"Funktionen", L"Fonctions", L"Funciones", L"Recursos", L"功能", L"功能", L"機能", L"Özellikler"},
@@ -381,6 +402,38 @@ static const wchar_t* const kWords[][kLangCount] = {
     {L"Copy diagnostics", L"Diagnose kopieren", L"Copier le diagnostic", L"Copiar diagnóstico", L"Copiar diagnóstico", L"复制诊断信息", L"複製診斷資訊", L"診断情報をコピー", L"Tanılamayı kopyala"},
     {L"Copied", L"Kopiert", L"Copié", L"Copiado", L"Copiado", L"已复制", L"已複製", L"コピーしました", L"Kopyalandı"},
     {L"Couldn’t copy, try again", L"Nicht kopiert, nochmal", L"Non copié, réessayez", L"No copiado, reintenta", L"Não copiou, repita", L"复制失败，请重试", L"複製失敗，請重試", L"コピーできません。もう一度", L"Kopyalanamadı, tekrar dene"},
+    // the menu's own buttons
+    {L"Add your own", L"Eigene hinzufügen", L"Ajouter le vôtre", L"Añadir el tuyo", L"Adicionar o seu", L"添加自定义按钮", L"新增自訂按鈕", L"ボタンを追加", L"Kendininkini ekle"},
+    {L"Name", L"Name", L"Nom", L"Nombre", L"Nome", L"名称", L"名稱", L"名前", L"Ad"},
+    {L"Run as admin", L"Als Admin ausführen", L"Exécuter en admin", L"Ejecutar como admin", L"Executar como admin", L"以管理员身份运行", L"以系統管理員執行", L"管理者として実行", L"Yönetici olarak çalıştır"},
+    {L"Ask before running", L"Vor dem Ausführen fragen", L"Demander avant d’exécuter", L"Preguntar antes de ejecutar", L"Perguntar antes de executar", L"运行前询问", L"執行前詢問", L"実行前に確認", L"Çalıştırmadan önce sor"},
+    {L"Choose a script", L"Skript auswählen", L"Choisir un script", L"Elegir un script", L"Escolher um script", L"选择脚本", L"選擇指令碼", L"スクリプトを選ぶ", L"Betik seç"},
+    {L"Next", L"Weiter", L"Suivant", L"Siguiente", L"Avançar", L"下一步", L"下一步", L"次へ", L"İleri"},
+    {L"Browse", L"Durchsuchen", L"Parcourir", L"Examinar", L"Procurar", L"浏览", L"瀏覽", L"参照", L"Gözat"},
+    {L"Change", L"Ändern", L"Changer", L"Cambiar", L"Trocar", L"更改", L"變更", L"変更", L"Değiştir"},
+    {L"Add", L"Hinzufügen", L"Ajouter", L"Añadir", L"Adicionar", L"添加", L"新增", L"追加", L"Ekle"},
+    {L"Save", L"Speichern", L"Enregistrer", L"Guardar", L"Salvar", L"保存", L"儲存", L"保存", L"Kaydet"},
+    {L"Remove", L"Entfernen", L"Supprimer", L"Quitar", L"Remover", L"移除", L"移除", L"削除", L"Kaldır"},
+    {L"Added", L"Hinzugefügt", L"Ajouté", L"Añadido", L"Adicionado", L"已添加", L"已新增", L"追加しました", L"Eklendi"},
+    {L"Saved", L"Gespeichert", L"Enregistré", L"Guardado", L"Salvo", L"已保存", L"已儲存", L"保存しました", L"Kaydedildi"},
+    {L"Run", L"Ausführen", L"Exécuter", L"Ejecutar", L"Executar", L"运行", L"執行", L"実行", L"Çalıştır"},
+    {L"Running…", L"Läuft…", L"En cours…", L"Ejecutando…", L"Executando…", L"正在运行…", L"執行中…", L"実行中…", L"Çalışıyor…"},
+    {L"Done", L"Fertig", L"Terminé", L"Listo", L"Concluído", L"完成", L"完成", L"完了", L"Bitti"},
+    {L"Failed", L"Fehlgeschlagen", L"Échec", L"Error", L"Falhou", L"失败", L"失敗", L"失敗", L"Başarısız"},
+    {L"Stop?", L"Stoppen?", L"Arrêter ?", L"¿Detener?", L"Parar?", L"停止？", L"停止？", L"停止しますか？", L"Durdurulsun mu?"},
+    {L"File not found", L"Datei nicht gefunden", L"Fichier introuvable", L"Archivo no encontrado", L"Arquivo não encontrado", L"找不到文件", L"找不到檔案", L"ファイルがありません", L"Dosya bulunamadı"},
+    {L"Full access to this PC", L"Voller Zugriff auf diesen PC", L"Accès complet à ce PC", L"Acceso total a este PC", L"Acesso total a este PC", L"可完全访问此电脑", L"可完整存取此電腦", L"この PC への完全なアクセス", L"Bu bilgisayara tam erişim"},
+    {L"Not a picture", L"Kein Bild", L"Ce n’est pas une image", L"No es una imagen", L"Não é uma imagem", L"不是图片", L"不是圖片", L"画像ではありません", L"Resim değil"},
+    {L"Not a script", L"Kein Skript", L"Ce n’est pas un script", L"No es un script", L"Não é um script", L"不是脚本", L"不是指令碼", L"スクリプトではありません", L"Betik değil"},
+    {L"That file is too big", L"Die Datei ist zu groß", L"Ce fichier est trop gros", L"El archivo es muy grande", L"O arquivo é muito grande", L"文件太大", L"檔案太大", L"ファイルが大きすぎます", L"Dosya çok büyük"},
+    {L"Can’t read that file", L"Datei nicht lesbar", L"Fichier illisible", L"No se puede leer el archivo", L"Não dá para ler o arquivo", L"无法读取该文件", L"無法讀取該檔案", L"ファイルを読めません", L"Dosya okunamıyor"},
+    {L"Authentication failed", L"Anmeldung fehlgeschlagen", L"Échec de l’authentification", L"Error de autenticación", L"Falha na autenticação", L"身份验证失败", L"驗證失敗", L"認証に失敗しました", L"Kimlik doğrulama başarısız"},
+    {L"Verifying", L"Prüfung", L"Vérification", L"Verificando", L"Verificando", L"正在验证", L"正在驗證", L"確認中", L"Doğrulanıyor"},
+    {L"Try again", L"Nochmal versuchen", L"Réessayer", L"Reintentar", L"Tentar de novo", L"重试", L"重試", L"もう一度試す", L"Tekrar dene"},
+    {L"Not approved", L"Nicht genehmigt", L"Non approuvé", L"No aprobado", L"Não aprovado", L"未批准", L"未核准", L"許可されませんでした", L"Onaylanmadı"},
+    {L"Needs an administrator account", L"Braucht ein Administratorkonto", L"Nécessite un compte administrateur", L"Requiere una cuenta de administrador", L"Requer uma conta de administrador", L"需要管理员账户", L"需要系統管理員帳戶", L"管理者アカウントが必要です", L"Yönetici hesabı gerekir"},
+    {L"Couldn’t add it", L"Nicht hinzugefügt", L"Ajout impossible", L"No se pudo añadir", L"Não foi possível adicionar", L"无法添加", L"無法新增", L"追加できませんでした", L"Eklenemedi"},
+    {L"Only scripts can run as admin", L"Nur Skripte laufen als Admin", L"Seuls les scripts s’exécutent en admin", L"Solo los scripts se ejecutan como admin", L"Só scripts rodam como admin", L"只有脚本可以管理员身份运行", L"只有指令碼可用系統管理員執行", L"管理者として実行できるのはスクリプトだけです", L"Yalnızca betikler yönetici olarak çalışır"},
 };
 
 static int g_lang = 0;                         // row of kLangs
@@ -508,11 +561,13 @@ static std::vector<Display> Displays(std::wstring& main) {
     return g_displays;
 }
 static void LoadAddedFonts();
+static void LoadScheme();
 static void LoadSettings() {
     LoadLanguage();
     LoadAddedFonts();
     g_position = Choice(L"position", StringSetting(L"position", L"beforeTrayIcons"));
     g_fontFamily = Choice(L"font", StringSetting(L"labelFont", L"Google Sans Flex"));
+    LoadScheme();
     std::wstring wt = Choice(L"weight", StringSetting(L"labelFontWeight", L"medium"));
     int n = _wtoi(wt.c_str());                         // the settings window keeps the number
     g_fontWeight = n >= 100 && n <= 900 ? n : wt == L"regular" ? 400 : wt == L"medium" ? 500 : wt == L"bold" ? 700 : 600;
@@ -740,12 +795,28 @@ static const Color cFail = Rgb(0xff453a);    // "<Mode> failed" warning
 
 // "igpu": a laptop without a dGPU. There the power profile stands where the mode would.
 static int g_profileNow = 1;
-static std::wstring ProfileName(int p) { return Tr(p == 0 ? L"Silent" : p == 2 ? L"Turbo" : L"Balanced"); }
-static Color ProfileColor(int p) { return p == 0 ? cSilent : p == 2 ? cTurbo : cBalanced; }
+// A profile is 0 Silent, 1 Balanced, 2 Turbo, or the number of one of G-Helper's custom modes (3 and up). Those have a name of
+// the user's, and colours and a ring of their own: G-Helper starts each from one of the three, but nothing of that need be left.
+// Direct: G-Helper has a hotkey for it, so it can be picked.
+static const Color cCustom[2] = {Rgb(0xff8fc7), Rgb(0x7aa2ff)};      // in turn
+struct CustomProfile { int id = 0; std::wstring name; bool direct = false; };
+static std::vector<CustomProfile> g_customs;   // UI thread
+static const CustomProfile* CustomOf(int p) {
+    for (auto& c : g_customs) if (c.id == p) return &c;
+    return nullptr;
+}
+static int RingLevel(int p) { return std::min(p, 2); }               // of a custom one all three parts show, as beads
+static std::wstring ProfileName(int p) {
+    if (p > 2) { auto* c = CustomOf(p); return c ? c->name : L"Custom"; }
+    return Tr(p == 0 ? L"Silent" : p == 2 ? L"Turbo" : L"Balanced");
+}
+static Color ProfileColor(int p) { return p > 2 ? cCustom[(p - 3) % 2] : p == 0 ? cSilent : p == 2 ? cTurbo : cBalanced; }
 static std::wstring ModeName(const std::wstring& m) {
     if (m == L"igpu") return ProfileName(g_profileNow);
     return Tr(m == L"eco" ? L"Eco" : m == L"ultimate" ? L"Ultimate" : L"Hybrid");
 }
+// an outline when no dGPU is running: Eco, a laptop without one, or Hybrid with it asleep
+static double HollowCore(const std::wstring& m, bool awake) { return m == L"eco" || m == L"igpu" || (m == L"hybrid" && !awake) ? 1 : 0; }
 static int ModeIndex(const std::wstring& m) { return m == L"eco" ? 0 : m == L"ultimate" ? 2 : 1; }
 static Color ModeColor(const std::wstring& m) { return m == L"igpu" ? ProfileColor(g_profileNow) : m == L"eco" ? cEco : m == L"ultimate" ? cUltimate : cHybrid; }
 
@@ -790,6 +861,7 @@ static std::mutex g_lastStateMutex;
 static std::wstring g_lastStateLine;           // so a (re)injected widget starts from the latest state
 static std::wstring g_lastDeviceLine;          // ...what this laptop has...
 static std::wstring g_lastBatteryLine;         // ...and the latest battery reading (sent only on change)
+static std::map<std::wstring, std::wstring> g_early;       // ...and these: after sign-in they come before there is a widget to post to
 static std::atomic<bool> g_connected{false};
 
 static void OnPipeLine(std::wstring line);     // UI thread
@@ -914,6 +986,10 @@ static void PipeThread() {
                     } else if (line.find(L"\"t\":\"device\"") != std::wstring::npos) {
                         std::lock_guard<std::mutex> lk(g_lastStateMutex);
                         g_lastDeviceLine = line;
+                    } else for (auto t : {L"updates", L"icons", L"scripts"}) {
+                        if (line.rfind(L"{\"t\":\"" + std::wstring(t) + L"\"", 0) != 0) continue;
+                        std::lock_guard<std::mutex> lk(g_lastStateMutex);
+                        g_early[t] = line;
                     }
                     if (line.find(L"\"t\":\"retry\"") != std::wstring::npos) g_retry = true;     // needs no widget
                     if (line.find(L"\"t\":\"job\"") != std::wstring::npos || line.find(L"\"t\":\"snap\"") != std::wstring::npos) {
@@ -921,7 +997,7 @@ static void PipeThread() {
                         PostToUi([] { RunKept(); });
                     } else PostToUi([line] { OnPipeLine(line); });
                 }
-                if (acc.size() > 65536) acc.clear();
+                if (acc.size() > 1 << 20) acc.clear();         // a script to be read comes whole
                 alive = issueRead();
             } else if (w == WAIT_OBJECT_0 + 2) {
                 for (;;) {
@@ -1158,6 +1234,7 @@ struct Widget {
     Controls::Canvas orbit{nullptr};
     Media::RotateTransform orbitRot{nullptr};
     ArcShape track[3], seg[3];
+    ArcShape ownRing;                // the thin circle a custom profile's beads sit on
     ArcShape ghost[3];               // segments a requested profile will add, glowing while it's on its way
     Shapes::Ellipse core{nullptr};
     Controls::Grid labelBox{nullptr};
@@ -1216,16 +1293,19 @@ struct Widget {
     std::wstring mode = L"hybrid", pending;
     bool dgpuAwake = false, autoOpt = false;
     bool kbSync = true, dgpuKbd = true, optPending = false;
+    bool labelFault = false;         // the label says so
+    std::wstring cooling;            // a fault in the fans or the temperature: cpufan | gpufan | fans | cputemp | all, else ""
     std::wstring switching;          // a requested live switch still on its way
     JVal updates;                    // latest {"t":"updates",...} from the helper
     JVal battery;                    // latest {"t":"battery",...} from the helper
-    int profSwitching = -1;          // requested profile not landed yet (0 Silent, 1 Balanced, 2 Turbo)
+    int profId = 1;                  // the profile: 0 Silent, 1 Balanced, 2 Turbo, 3 and up a custom one
+    int profSwitching = -1;          // the requested one, until it has landed
     int profWaitFrom = 1, profWaitTarget = 1;   // kept while the ring's waiting animation fades out
     winrt::event_token rightTapToken{};
-    int profile = 1;
 
     // animated values
     Tween lv, gi, hollow, glyphOp, spin, autoOp, warnOp;
+    Tween hue, own, ownHue;          // the ring's colour along Silent .. Turbo; 1: a custom profile's, and which of their two
     // a serious problem that lasts (see UpdateGlyphTarget): a red triangle in the glyph slot until it is fixed
     bool warn = false;
     Controls::Canvas warnStage{nullptr};           // over the stage, so it stays bright while the rest is dimmed
@@ -1301,6 +1381,7 @@ static void RefreshBattery();
 static void RefreshUpdates();
 static void DestroyMenu();
 static void Render();
+static void JumpRing();
 static void EnsureRendering();
 static void Pump();
 static void UpdateGlyphTarget();
@@ -1378,7 +1459,21 @@ static void FitLabel() {
 static void SetLabel(const std::wstring& text, Color c) {
     g_w->label.Text(text);
     g_w->label.Foreground(Brush(c));
+    g_w->labelFault = false;
     FitLabel();
+}
+
+// What the label goes back to: the given text (the mode), or "Fan fault" for as long as one lasts
+static void SetRest(const std::wstring& text, Color c) {
+    auto& w = *g_w;
+    if (w.cooling.empty()) return SetLabel(text, c);
+    SetLabel(Tr(w.cooling == L"cputemp" ? L"Temp fault" : L"Fan fault"), cFail);
+    w.labelFault = true;
+}
+
+// "CPU fan fault: perform EC reset immediately" in the menu and the tooltip; "CPU fan fault, reset EC" on the widget
+static std::wstring CoolingText(const std::wstring& what, const wchar_t* text = L"{0} fault: perform EC reset immediately") {
+    return TrF(text, Tr(what == L"cpufan" ? L"CPU fan" : what == L"gpufan" ? L"GPU fan" : what == L"fans" ? L"Fan" : what == L"cputemp" ? L"CPU temperature" : L"Fan and temperature"));
 }
 
 static void UpdateTooltip() {
@@ -1388,12 +1483,13 @@ static void UpdateTooltip() {
     auto line = [&](const std::wstring& s) { t += (t.empty() ? L"" : L"\n") + s; };
     if (g_dev.sim) line(TrF(L"Simulated: {0}", g_dev.model));
     if (w.mode != L"igpu") line(TrF(L"GPU: {0}", w.issues.find(L"hardware") != std::wstring::npos ? TrF(L"{0} (last known)", gpu) : gpu));
-    line(TrF(L"Profile: {0}", w.settingsLost ? dash : ProfileName(w.profile)));
+    line(TrF(L"Profile: {0}", w.settingsLost ? dash : ProfileName(w.profId)));
     if (w.mode == L"hybrid") line(TrF(L"dGPU: {0}", w.dgpuLost ? dash.c_str() : w.dgpuAwake ? Tr(L"awake") : Tr(L"asleep")));
     if (w.autoOpt) line(Tr(L"Optimized (Eco on battery)"));
     if (!w.pending.empty()) line(TrF(L"{0} after reboot", ModeName(w.pending) + (w.optPending ? L" (" + std::wstring(Tr(L"Optimized")) + L")" : L"")));
     if (!g_connected) line(Tr(L"GPU Orbit Helper not running"));
     else {
+        if (!w.cooling.empty()) line(CoolingText(w.cooling));
         if (w.issues.find(L"ghelper") != std::wstring::npos) line(Tr(L"G-Helper isn\u2019t running"));
         if (w.issues.find(L"install") != std::wstring::npos) line(Tr(L"G-Helper isn\u2019t installed"));
         if (w.issues.find(L"hardware") != std::wstring::npos) line(Tr(L"Can\u2019t read the GPU mode"));
@@ -1454,6 +1550,9 @@ static void Build(Widget& w) {
         w.ghost[i].path.Opacity(0);
         SetArc(w.ghost[i], 19, 19, 13, starts[i], 108);
     }
+    w.ownRing = MakeArc(w.orbit, 1.2);
+    w.ownRing.path.Opacity(0);
+    SetArc(w.ownRing, 19, 19, 13, 0, 359.9);
     for (int i = 0; i < 3; i++) w.seg[i] = MakeArc(w.orbit, 2.8);
     w.core = Shapes::Ellipse();
     w.core.StrokeThickness(1.5);
@@ -1714,10 +1813,10 @@ static void Build(Widget& w) {
     });
 
     // initial values
-    w.lv.Jump(w.profile);
+    JumpRing();
     w.gi.Jump(ModeIndex(w.mode));
     w.hollow.Jump(1);
-    SetLabel(ModeName(w.mode), ModeColor(w.mode));
+    SetRest(ModeName(w.mode), ModeColor(w.mode));
 }
 
 static double AppearEase(double u) { return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u); }
@@ -1805,44 +1904,52 @@ static constexpr double kPwrLift = 2.6;                 // design units the text
 static void Render() {
     auto& w = *g_w;
     // ring (power profile)
-    double lv = w.lv.value;
-    Color ring = lv <= 1 ? Mix(cSilent, cBalanced, std::max(0.0, lv)) : Mix(cBalanced, cTurbo, std::min(1.0, lv - 1));
+    double lv = w.lv.value, hue = w.hue.value;
+    Color ring = hue <= 1 ? Mix(cSilent, cBalanced, std::max(0.0, hue)) : Mix(cBalanced, cTurbo, std::min(1.0, hue - 1));
+    ring = Mix(ring, Mix(cCustom[0], cCustom[1], w.ownHue.value), w.own.value);
     const double starts[3] = {-84, 36, 156};
     // A round-capped arc never gets shorter than its own cap, so a plain "sweep * fill" stops shrinking
     // at a dot and then pops away. Instead the whole visible length (arc + both half caps) scales with
     // fill; once that is shorter than the cap, the cap itself shrinks to nothing toward the segment start.
-    const double capDeg = 2.8 / 13 * 180 / kPi;   // stroke width as an angle on the ring (~12.3 deg)
-
     // A requested profile on its way: the ring breathes toward it, in step with the menu pill's pulse
     // (1.12 s cycle). Segments it will add glow faintly in its colour, segments it will drop dim with
     // each breath, and the ring's colour leans toward it. When it lands, the normal 1.3 s fill plays
     // while this fades out.
     double wait = w.ringWait.value;
-    int tgt = w.profWaitTarget, from = w.profWaitFrom;
+    const int tgt = RingLevel(w.profWaitTarget), from = RingLevel(w.profWaitFrom);
+    const bool toOwn = w.profWaitTarget > 2, reshape = toOwn != (w.profWaitFrom > 2);
     double breath = (wait > 0 && AnimScale() > 0) ? (0.5 - 0.5 * cos(2 * kPi * NowMs() / 1120.0)) : 0;
-    Color tgtColor = tgt == 0 ? cSilent : tgt == 2 ? cTurbo : cBalanced;
+    Color tgtColor = ProfileColor(w.profWaitTarget);
     if (wait > 0) ring = Mix(ring, tgtColor, 0.45 * breath * wait);
     for (int i = 0; i < 3; i++) {
-        bool adding = wait > 0 && i > from && i <= tgt;
+        bool adding = wait > 0 && !reshape && i > from && i <= tgt;
         w.ghost[i].path.Opacity(adding ? wait * (0.18 + 0.5 * breath) : 0);
         if (adding) w.ghost[i].path.Stroke(Brush(tgtColor));
     }
+    // A custom profile is no level on that scale: the parts draw in to three beads on a thin circle. While one is on its way
+    // (or being left) they lean toward the other shape with each breath.
+    double own = w.own.value;
+    if (wait > 0 && reshape) own = std::clamp(own + (toOwn ? 0.3 : -0.3) * breath * wait * (1 - std::abs((toOwn ? 0 : 1) - w.own.value)), 0.0, 1.0);
+    const double stroke = 2.8 + 1.8 * own, len = std::max(0.1, 108 * (1 - own));
+    const double capDeg = stroke / 13 * 180 / kPi;   // stroke width as an angle on the ring (~12.3 deg)
+    struct { double start, sweep, stroke; } part[3];
     for (int i = 0; i < 3; i++) {
         double fill = std::clamp(lv + 1 - i, 0.0, 1.0);
-        double vis = fill * (108 + capDeg);       // visible extent, from starts[i] - capDeg/2
-        if (vis >= capDeg) {
-            w.seg[i].path.StrokeThickness(2.8);
-            SetArc(w.seg[i], 19, 19, 13, starts[i], vis - capDeg);
-        } else {
-            double centre = starts[i] - capDeg / 2 + vis / 2;
-            w.seg[i].path.StrokeThickness(std::max(0.0, vis * kPi / 180 * 13));
-            SetArc(w.seg[i], 19, 19, 13, centre - 0.05, 0.1);
-        }
+        double vis = fill * (len + capDeg);       // visible extent, from its start - capDeg/2
+        const double start = starts[i] + 54 * own;
+        if (vis >= capDeg) part[i] = {start, std::max(0.1, vis - capDeg), stroke};
+        else part[i] = {start - capDeg / 2 + vis / 2 - 0.05, 0.1, std::max(0.0, vis * kPi / 180 * 13)};
+        w.seg[i].path.StrokeThickness(part[i].stroke);
+        SetArc(w.seg[i], 19, 19, 13, part[i].start, part[i].sweep);
         double a = std::min(1.0, vis / capDeg);   // and fades over that last stretch
-        if (wait > 0 && i <= from && i > tgt) a *= 1 - 0.65 * breath * wait;   // about to go: dims with each breath
+        if (wait > 0 && !reshape && i <= from && i > tgt) a *= 1 - 0.65 * breath * wait;   // about to go: dims with each breath
+        if (wait > 0 && !reshape && tgt == from) a *= 1 - 0.45 * breath * wait;            // same shape: all of it breathes
         w.seg[i].path.Stroke(Brush(Alpha(ring, a)));
         w.seg[i].path.Opacity(vis <= 0.01 ? 0 : 1);
+        w.track[i].path.Opacity(1 - own);
     }
+    w.ownRing.path.Stroke(Brush(Alpha(ring, 0.5)));
+    w.ownRing.path.Opacity(own);
     // core (GPU mode)
     double gi = w.gi.value;
     Color core = gi <= 1 ? Mix(cEco, cHybrid, std::max(0.0, gi)) : Mix(cHybrid, cUltimate, std::min(1.0, gi - 1));
@@ -1860,12 +1967,13 @@ static void Render() {
         const Color body[3] = {cSilent, cBalanced, cTurbo};
         const double path[3] = {7.4, 10.2, 13}, turns[3] = {9, 5, 3}, size[3] = {2.2, 3.2, 2.8};
         for (int i = 0; i < 3; i++) {
-            double sweep = lv + 1 > i ? std::clamp(lv + 1 - i, 0.0, 1.0) * 108 : 0;
-            SetArc(w.seg[i], 19, 19, 13 + (path[i] - 13) * near_, starts[i] + 360 * turns[i] * go, std::max(0.1, sweep * (1 - near_)));
-            w.seg[i].path.StrokeThickness(2.8 + (size[i] - 2.8) * near_);
-            w.seg[i].path.Stroke(Brush(Alpha(Mix(ring, body[i], near_), sweep > 0 ? 1 : near_)));
+            const bool sweep = lv + 1 > i;
+            SetArc(w.seg[i], 19, 19, 13 + (path[i] - 13) * near_, part[i].start + 360 * turns[i] * go, std::max(0.1, part[i].sweep * (1 - near_)));
+            w.seg[i].path.StrokeThickness(sweep ? part[i].stroke + (size[i] - part[i].stroke) * near_ : size[i]);
+            w.seg[i].path.Stroke(Brush(Alpha(Mix(ring, body[i], near_), sweep ? 1 : near_)));
             w.seg[i].path.Opacity(1);
         }
+        w.ownRing.path.Opacity(own * (1 - near_));
         double sun = r + (3.4 - r) * near_;
         w.core.Width(2 * sun);
         w.core.Height(2 * sun);
@@ -1953,7 +2061,7 @@ static void Frame() {
     auto& w = *g_w;
     double now = NowMs();
     bool moving = false;
-    for (Tween* t : {&w.lv, &w.gi, &w.hollow, &w.glyphOp, &w.spin, &w.autoOp, &w.warnOp, &w.ringWait, &w.orrery, &w.glyphSpin,
+    for (Tween* t : {&w.lv, &w.hue, &w.own, &w.ownHue, &w.gi, &w.hollow, &w.glyphOp, &w.spin, &w.autoOp, &w.warnOp, &w.ringWait, &w.orrery, &w.glyphSpin,
                      &w.pwrLift, &w.pwrFrac, &w.pwrCol, &w.appear}) moving |= t->Tick(now);
     if (w.profSwitching >= 0 || w.ringWait.value > 0) moving = true;   // the ring breathes on the clock
     if (w.failShow) { TickFailCross(now); moving = true; }
@@ -2038,12 +2146,13 @@ static Step Act(std::function<void()> a);
 // pulse (1 -> 0.4 -> 1, 280 ms per half) per round, until the switch lands (its live job is next in the
 // queue), fails (its failed job is next), or is dropped (then go back to the running mode).
 static bool LimitApplying();
+static bool Verifying();
 static bool ContinueSwitchWait() {
     auto& w = *g_w;
     if (!w.switchWaiting) return false;
     std::wstring next = w.jobs.empty() ? L"" : w.jobs.front()[L"kind"].str();
-    if (next == L"live" || next == L"failed" || next == L"ecofail" || next == L"limit") return false;   // Pump finishes it
-    bool still = w.waitKind == 1 ? LimitApplying() : !w.switching.empty();
+    if (next == L"live" || next == L"failed" || next == L"ecofail" || next == L"limit" || (w.waitKind == 2 && next == L"updating")) return false;   // Pump finishes it
+    bool still = w.waitKind == 2 ? Verifying() : w.waitKind == 1 ? LimitApplying() : !w.switching.empty();
     if (still && AnimScale() > 0) {
         RunSteps({S(280, InOutSine, 0.4, NAN), S(280, InOutSine, 1, NAN)});
         return true;
@@ -2053,7 +2162,7 @@ static bool ContinueSwitchWait() {
     w.finText = ModeName(w.mode);
     w.finColor = ModeColor(w.mode);
     RunSteps({S(220, InOutCubic, 0, -8),
-              Act([] { SetLabel(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }),
+              Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }),
               S(260, InOutCubic, 1, 0)});
     return true;
 }
@@ -2158,7 +2267,7 @@ static void RunFull(std::wstring mt, Color mc, std::wstring ft, Color fc, bool b
     st.push_back(S(pulses > 1 ? 280 : 0, InOutSine, 0.4));
     st.push_back(S(pulses > 1 ? 280 : 0, InOutSine, 1));
     st.push_back(S(220, InOutCubic, 0, -8));
-    st.push_back(Act([] { SetLabel(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }));
+    st.push_back(Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }));
     st.push_back(S(260, InOutCubic, 1, 0));
     RunSteps(std::move(st));
 }
@@ -2178,7 +2287,7 @@ static void RunApply(std::wstring ft, Color fc, std::wstring endText = L"", Colo
     }
     if (!endText.empty()) {
         st.push_back(S(220, InOutCubic, 0, -8));
-        st.push_back(Act([] { SetLabel(g_w->finText, g_w->finColor); g_w->yOff = 8; }));
+        st.push_back(Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; }));
         st.push_back(S(260, InOutCubic, 1, 0));
     }
     RunSteps(std::move(st));
@@ -2186,7 +2295,7 @@ static void RunApply(std::wstring ft, Color fc, std::wstring endText = L"", Colo
 
 // `after` runs as the final text comes back in (used to start the failure cross)
 static void RunMarquee(std::vector<std::pair<std::wstring, Color>> spans, std::wstring ft, Color fc,
-                       std::function<void()> after = nullptr) {
+                       std::function<void()> after = nullptr, int loops = 2) {
     auto& w = *g_w;
     w.burntBusy = false;
     // the text scrolls across the glyph slot, so every glyph leaves now (while the label goes out) and
@@ -2255,7 +2364,7 @@ static void RunMarquee(std::vector<std::pair<std::wstring, Color>> spans, std::w
     std::vector<Step> st;
     st.push_back(S(220, InOutCubic, 0, -8));
     st.push_back(S(slotBusy ? 160 : 0, Linear));       // glyphs take 350 ms to leave: the text waits for an empty slot
-    for (int loop = 0; loop < 2; loop++) {
+    for (int loop = 0; loop < loops; loop++) {
         st.push_back(Act([] { g_w->mqX = 92; g_w->marqueeOn = true; }));
         Step s = S(loopMs, Linear);
         s.mq = -tw;
@@ -2263,7 +2372,7 @@ static void RunMarquee(std::vector<std::pair<std::wstring, Color>> spans, std::w
     }
     st.push_back(Act([after] {
         g_w->marqueeOn = false;
-        SetLabel(g_w->finText, g_w->finColor);
+        SetRest(g_w->finText, g_w->finColor);
         g_w->yOff = 8;
         if (after) after();
         g_w->mqHold = false;
@@ -2403,6 +2512,7 @@ static bool SeriousProblem() {
     if (g_connected) {
         seen = true;
         lostAt = 0;
+        if (!w.cooling.empty()) return true;
         for (auto k : {L"ghelper", L"install", L"hardware", L"settings"}) if (w.issues.find(k) != std::wstring::npos) return true;
         return false;
     }
@@ -2473,6 +2583,13 @@ static std::wstring JobName(const std::wstring& n) { return n.ends_with(L" app u
 
 static void Pump() {
     auto& w = *g_w;
+    if (!w.busy && w.jobs.empty() && w.ready && w.cooling.empty() == w.labelFault) {
+        // a fan or temperature fault began or ended with nothing else playing
+        w.busy = true;
+        w.finText = ModeName(w.mode);
+        w.finColor = ModeColor(w.mode);
+        RunSteps({S(220, InOutCubic, 0, -8), Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; }), S(260, InOutCubic, 1, 0)});
+    }
     if (w.busy || w.jobs.empty()) {
         UpdateGlyphTarget();
         return;
@@ -2521,6 +2638,17 @@ static void Pump() {
                   S(240, InOutCubic, 1, 0),
                   S(280, InOutSine, 0.4, NAN),
                   S(280, InOutSine, 1, NAN)});
+    } else if (kind == L"authwait") {
+        // Windows is asking for approval: "Verifying" in white, pulsing until it has its answer
+        if (!Verifying()) { w.busy = false; Pump(); return; }
+        w.switchWaiting = true;
+        w.waitKind = 2;
+        w.burntBusy = true;
+        RunSteps({S(220, InOutCubic, 0, -8),
+                  Act([] { SetLabel(Tr(L"Verifying"), cEco); g_w->yOff = 8; }),
+                  S(240, InOutCubic, 1, 0),
+                  S(280, InOutSine, 0.4, NAN),
+                  S(280, InOutSine, 1, NAN)});
     } else if (kind == L"live" && w.switchWaiting) {
         // it landed while "Switching" was already up: one more pulse, then hand over to the new mode
         w.switchWaiting = false;
@@ -2528,7 +2656,7 @@ static void Pump() {
         w.finColor = ModeColor(to);
         RunSteps({S(280, InOutSine, 0.4, NAN), S(280, InOutSine, 1, NAN),
                   S(220, InOutCubic, 0, -8),
-                  Act([] { SetLabel(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }),
+                  Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; g_w->burntBusy = false; }),
                   S(260, InOutCubic, 1, 0)});
     } else if (kind == L"live") {
         RunFull(Tr(job[L"mid"].str(L"Switching")), cBurnt, ModeName(to), ModeColor(to), true, 2);
@@ -2571,17 +2699,18 @@ static void Pump() {
         }
     } else if (kind == L"profile") {
         // a laptop without a dGPU: the profile is the label
-        int p = (int)job[L"to"].num(1);
+        int p = (int)job[L"id"].num(job[L"to"].num(1));
         w.finText = ProfileName(p);
         w.finColor = ProfileColor(p);
         RunSteps({S(220, InOutCubic, 0, -8),
-                  Act([] { SetLabel(g_w->finText, g_w->finColor); g_w->yOff = 8; }),
+                  Act([] { SetRest(g_w->finText, g_w->finColor); g_w->yOff = 8; }),
                   S(260, InOutCubic, 1, 0)});
     } else if (kind == L"fnlock") {
         // Fn+Esc: "Fn Lk" in white, one pulse, with the padlock coming in as it rises (Plasma v1.41)
         StartSlotMark(2, job[L"on"].boolean() ? 1 : 0, 220, 460, 460);
         RunFull(L"Fn Lk", cEco, ModeName(fin), ModeColor(fin), false, 1);
     } else if (kind == L"updating") {
+        w.switchWaiting = false;                       // ends "Verifying", if that is up
         RunFull(Tr(L"Updating"), cBalanced, ModeName(fin), ModeColor(fin), false, 1);
     } else if (kind == L"updated") {
         RunFull(Tr(L"Updated"), cSilent, ModeName(fin), ModeColor(fin), false, 2);
@@ -2592,6 +2721,9 @@ static void Pump() {
         std::function<void()> after;
         if (text == L"Not charging") after = [] { StartSlotMark(3, 0, 200, 460, 550); };
         RunMarquee({{Tr(text), cBurnt}}, ModeName(fin), ModeColor(fin), after);
+    } else if (kind == L"cooling") {
+        // the fans or the temperature are lost: what it is scrolls past once, then "Fan fault" (SetRest) and the triangle stay
+        RunMarquee({{CoolingText(job[L"what"].str(), L"{0} fault, reset EC"), cFail}}, ModeName(fin), ModeColor(fin), nullptr, 1);
     } else if (kind == L"failed" || kind == L"ecofail") {
         w.switchWaiting = false;
         // a requested switch never landed (or G-Helper refused it): red warning, two pulses, back to what runs
@@ -2625,6 +2757,26 @@ static void Enqueue(JVal job) {
     Pump();
 }
 
+// the ring for the profile that runs, at once or over ms
+static void JumpRing() {
+    auto& w = *g_w;
+    w.lv.Jump(RingLevel(w.profId));
+    w.own.Jump(w.profId > 2);
+    if (w.profId > 2) w.ownHue.Jump((w.profId - 3) % 2);
+    else w.hue.Jump(w.profId);
+}
+static void FillRing(double ms) {
+    auto& w = *g_w;
+    w.lv.Set(RingLevel(w.profId), ms, InOutSine);
+    w.own.Set(w.profId > 2, ms, InOutSine);
+    // straight from one colour to the other: what doesn't show yet needn't get there by way of the rest
+    if (w.profId > 2) {
+        const double h = (w.profId - 3) % 2;
+        if (w.own.value <= 0) w.ownHue.Jump(h); else w.ownHue.Set(h, ms, InOutSine);
+    } else if (w.own.value >= 1) w.hue.Jump(w.profId);
+    else w.hue.Set(w.profId, ms, InOutSine);
+}
+
 static void Snap() {
     auto& w = *g_w;
     w.jobs.clear();
@@ -2635,7 +2787,7 @@ static void Snap() {
     w.marqueeOn = false;
     w.mqHold = false;
     w.spin.Jump(0);
-    SetLabel(ModeName(w.mode), ModeColor(w.mode));
+    SetRest(ModeName(w.mode), ModeColor(w.mode));
     w.labelOp = 1;
     w.yOff = 0;
     w.burntBusy = false;
@@ -2646,11 +2798,11 @@ static void Snap() {
     Render();
 }
 
-// a requested profile change started (target 0..2) or ended (-1): drive the ring's waiting animation
+// a requested profile change started (which one) or ended (-1): drive the ring's waiting animation
 static void SetProfSwitching(int t) {
     auto& w = *g_w;
     if (t >= 0) {
-        if (w.profSwitching < 0) w.profWaitFrom = w.profile;
+        if (w.profSwitching < 0) w.profWaitFrom = w.profId;
         w.profWaitTarget = t;
         w.ringWait.Set(1, 250, InOutQuad);
     } else if (w.profSwitching >= 0) {
@@ -2668,27 +2820,40 @@ static void ApplyState(const JVal& s) {
     w.pending = s[L"pending"].str();
     w.dgpuAwake = s[L"awake"].boolean();
     w.autoOpt = s[L"auto"].boolean();
-    w.profile = g_profileNow = (int)s[L"profile"].num(1);
+    w.profId = g_profileNow = (int)s[L"profileId"].num(s[L"profile"].num(1));
+    g_customs.clear();
+    {
+        const std::wstring ids = s[L"customs"].str();
+        for (size_t i = 0; i < ids.size();) {
+            size_t e = std::min(ids.find(L',', i), ids.size());
+            std::wstring id = ids.substr(i, e - i);
+            const JVal& c = s[L"custom"][id.c_str()];
+            if (int n = _wtoi(id.c_str()); n > 2) g_customs.push_back({n, c[L"name"].str(L"Custom"), c[L"direct"].boolean()});
+            i = e + 1;
+        }
+    }
     w.kbSync = s[L"kbSync"].boolean(true);
     w.dgpuKbd = s[L"dgpuKbd"].boolean(true);
     w.optPending = s[L"optPending"].boolean(false);
     w.fnLock = (int)s[L"fnLock"].num(-1);
     w.fnBusy = s[L"fnBusy"].boolean(false);
     w.issues = s[L"issues"].str();
+    w.cooling = s[L"cooling"].str();
     w.settingsLost = s[L"settingsLost"].boolean(false);
     w.dgpuLost = s[L"dgpuLost"].boolean(false);
     w.switching = s[L"switching"].str();
-    SetProfSwitching((int)s[L"switchingProfile"].num(-1));
+    SetProfSwitching((int)s[L"switchingId"].num(s[L"switchingProfile"].num(-1)));
     if (!first) MaybeStartSwitchWait();
     if (first) {
-        w.lv.Jump(w.profile);
+        JumpRing();
         w.gi.Jump(ModeIndex(w.mode));
-        w.hollow.Jump((w.mode == L"hybrid" && !w.dgpuAwake) ? 1 : 0);
+        w.hollow.Jump(HollowCore(w.mode, w.dgpuAwake));
     } else {
-        w.lv.Set(w.profile, 1300, InOutSine);
+        FillRing(1300);
         w.gi.Set(ModeIndex(w.mode), 1200, InOutCubic);
-        w.hollow.Set((w.mode == L"hybrid" && !w.dgpuAwake) ? 1 : 0, 600, InOutQuad);
+        w.hollow.Set(HollowCore(w.mode, w.dgpuAwake), 600, InOutQuad);
     }
+    if (!first && !w.busy) Pump();
     UpdateGlyphTarget();
     UpdateTooltip();
     EnsureRendering();
@@ -2706,9 +2871,138 @@ namespace Anim = winrt::Windows::UI::Xaml::Media::Animation;
 
 static const Color cInk = Rgb(0x1b1b1f);                 // text on coloured pills
 static const Color cCard = Rgb(0x1c1b1f, 0.98);
-static const Color cTileOff = Rgb(0x2b2930), cTileOn = Rgb(0xd0bcff);
-static const Color cTextOn = Rgb(0x381e72), cTextOff = Rgb(0xe6e1e5), cSubOff = Rgb(0xcac4d0);
+static const Color cTileOff = Rgb(0x2b2930);
+static const Color cTextOff = Rgb(0xe6e1e5), cSubOff = Rgb(0xcac4d0);
+static Color cTileOn = Rgb(0xd0bcff), cTextOn = Rgb(0x381e72);        // the colour scheme's (see "Colour scheme")
 static const wchar_t* kIconFont = L"Segoe Fluent Icons";
+
+// ---- Colour scheme ----
+// What is on, chosen or the user's own without a colour takes one colour, with dark text in the same hue. It is used as it is; one
+// too dark for that text is made lighter, just enough. "": Windows' accent colour. Modes, profiles, bars and warnings keep theirs.
+static const wchar_t* const kSchemes[] = {L"d0bcff", L"8ab4ff", L"5fdcec", L"7ee08c", L"c6ee3a", L"ffcf4d", L"ff9a5c", L"ff8fc4"};
+static std::wstring g_scheme, g_schemeTry;             // the one chosen; one that is being picked
+static uint32_t Hex24(const std::wstring& hex) { return (uint32_t)wcstoul(hex.c_str(), nullptr, 16) & 0xffffff; }
+static std::wstring Hex24(Color c) {
+    wchar_t b[8];
+    swprintf(b, 8, L"%02x%02x%02x", c.R, c.G, c.B);
+    return b;
+}
+static bool IsHex24(const std::wstring& s) { return s.size() == 6 && s.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos; }
+static Color Hsv(double h, double s, double v) {
+    auto ch = [&](double n) { double k = std::fmod(n + h * 6, 6.0); return (uint32_t)std::lround(255 * (v - v * s * std::clamp(std::min(k, 4 - k), 0.0, 1.0))); };
+    return Rgb(ch(5) << 16 | ch(3) << 8 | ch(1));
+}
+static void ToHsv(Color c, double& h, double& s, double& v) {          // a grey has no hue: h stays what it was
+    double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, top = std::max({r, g, b}), d = top - std::min({r, g, b});
+    v = top;
+    s = top > 0 ? d / top : 0;
+    if (d > 0) h = std::min(0.9999, std::fmod((top == r ? (g - b) / d + 6 : top == g ? (b - r) / d + 2 : (r - g) / d + 4), 6.0) / 6);
+}
+static void Tonal(uint32_t seed, Color& on, Color& ink) {
+    if (seed == 0xd0bcff) { on = Rgb(seed); ink = Rgb(0x381e72); return; }
+    auto lin = [](uint32_t c) { double v = (c & 255) / 255.0; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    auto enc = [](double v) { v = std::clamp(v, 0.0, 1.0); return (uint32_t)std::lround(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1 / 2.4) - 0.055)); };
+    // OKLab
+    const double r = lin(seed >> 16), g = lin(seed >> 8), b = lin(seed);
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+                 s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const double a2 = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, b2 = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    const double strength = std::hypot(a2, b2), hue = std::atan2(b2, a2);
+    auto tone = [&](double L, double most) {
+        for (double c = std::min(most, strength);; c -= 0.004) {       // as strong as the screen can show it
+            const double k = std::max(0.0, c), x = k * std::cos(hue), y = k * std::sin(hue);
+            const double p = std::pow(L + 0.3963377774 * x + 0.2158037573 * y, 3), t = std::pow(L - 0.1055613458 * x - 0.0638541728 * y, 3),
+                         u = std::pow(L - 0.0894841775 * x - 1.2914855480 * y, 3);
+            const double v[3] = {4.0767416621 * p - 3.3077115913 * t + 0.2309699292 * u, -1.2684380046 * p + 2.6097574011 * t - 0.3413193965 * u,
+                                 -0.0041960863 * p - 0.7034186147 * t + 1.7076147010 * u};
+            if (k == 0 || std::all_of(v, v + 3, [](double n) { return n >= -0.0005 && n <= 1.0005; })) return Rgb(enc(v[0]) << 16 | enc(v[1]) << 8 | enc(v[2]));
+        }
+    };
+    on = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s >= 0.7 ? Rgb(seed) : tone(0.7, strength);
+    ink = tone(0.26, 0.1);
+}
+static uint32_t WindowsAccent() {
+    DWORD v = 0, n = sizeof(v);                        // 0xAABBGGRR
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD, nullptr, &v, &n) != ERROR_SUCCESS) return 0xd0bcff;
+    return (v & 0xff) << 16 | (v & 0xff00) | (v >> 16 & 0xff);
+}
+static void LoadScheme() {
+    g_scheme = Choice(L"scheme", L"");
+    if (!IsHex24(g_scheme)) g_scheme.clear();
+}
+// true: another one than before
+static bool TakeScheme() {
+    const std::wstring& pick = g_schemeTry.empty() ? g_scheme : g_schemeTry;
+    Color on, ink;
+    Tonal(pick.empty() ? WindowsAccent() : Hex24(pick), on, ink);
+    if (on == cTileOn && ink == cTextOn) return false;
+    cTileOn = on;
+    cTextOn = ink;
+    return true;
+}
+
+// ---- the user's own buttons ----
+// The helper keeps them and runs them (Scripts.cs); here is what to draw. Each is a tile like the others, its key "s:" + its id.
+struct ScriptInfo { std::wstring id, name, icon, color, file, phase; bool admin = false, ask = false; };
+static std::vector<ScriptInfo> g_scripts;      // UI thread
+static int g_scriptsMost = 0;                  // how many there can be; 0: the helper hasn't said, or is too old to have them
+static bool ScriptKey(const std::wstring& k) {
+    return k.size() == 10 && k.compare(0, 2, L"s:") == 0 && k.find_first_not_of(L"0123456789abcdef", 2) == std::wstring::npos;
+}
+static const ScriptInfo* ScriptOf(const std::wstring& key) {
+    if (ScriptKey(key)) for (auto& s : g_scripts) if (key.compare(2, 8, s.id) == 0) return &s;
+    return nullptr;
+}
+// icons the user brought: 48 x 48 pixels, made and sent by the helper (Icons.cs). Tint: how much of the tile's ink each takes;
+// else its own colours, premultiplied BGRA
+struct IconPic { std::wstring id; bool tint = false; std::vector<uint8_t> px; };
+static std::vector<IconPic> g_icons;           // UI thread
+static bool g_iconsKnown = false;              // false: the helper is too old for them
+static constexpr int kIconSide = 48;
+static const IconPic* IconOf(const std::wstring& id) {
+    for (auto& i : g_icons) if (i.id == id) return &i;
+    return nullptr;
+}
+static std::vector<uint8_t> FromBase64(const std::wstring& s) {
+    std::vector<uint8_t> out;
+    uint32_t v = 0;
+    int bits = 0;
+    for (wchar_t c : s) {
+        int n = c >= L'A' && c <= L'Z' ? c - L'A' : c >= L'a' && c <= L'z' ? c - L'a' + 26 : c >= L'0' && c <= L'9' ? c - L'0' + 52 : c == L'+' ? 62 : c == L'/' ? 63 : -1;
+        if (n < 0) break;
+        v = v << 6 | (uint32_t)n;
+        if ((bits += 6) >= 8) out.push_back((uint8_t)(v >> (bits -= 8)));
+    }
+    return out;
+}
+// one being added or changed ("Add your own"). It outlives the menu, which closes for the file window and Windows' question
+struct AddState {
+    bool open = false, look = false, sure = false, admin = false, ask = false, program = false;
+    bool refused = false, again = false;       // Windows said no: the button says so for 3 s, then "Try again"
+    int step = 0;                              // 0 what it is like, 1 the script
+    std::wstring id, name, icon = L"E756", color, file, text, error, iconError;
+    std::wstring phase;                        // "" | pick | approve | done
+};
+static AddState g_add;
+
+// Windows is asking for approval: for a button that runs as admin, for updates or for the widget itself
+static bool Verifying() {
+    auto& u = g_w->updates;
+    return g_add.phase == L"approve" || (u[L"phase"].str() == L"run" && u[L"step"].str() == L"approve") || u[L"widgetPhase"].str() == L"approve";
+}
+static void VerifyWait() {
+    EachCopy([] {
+        auto& w = *g_w;
+        if (!w.ready || !Verifying() || (w.switchWaiting && w.waitKind == 2)) return;
+        for (auto& j : w.jobs)
+            if (j[L"kind"].str() == L"authwait") return;
+        JVal j;
+        j.t = JVal::Obj;
+        j.o[L"kind"].t = JVal::Str;
+        j.o[L"kind"].s = L"authwait";
+        Enqueue(std::move(j));
+    });
+}
 
 // ---- menu layout (edit mode): which items show, in what order, how wide ----  [layout-begin]
 // The card is a 4-column grid (cell 74 px, 8 px apart); items flow left to right, top to bottom. Pills
@@ -2723,7 +3017,7 @@ struct MenuLayout {
 };
 static bool KnownKey(const std::wstring& k) {
     for (auto n : kMenuKeys) if (k == n) return true;
-    return false;
+    return ScriptKey(k);
 }
 static bool WideKey(const std::wstring& k) { return k == L"gpu" || k == L"prof" || k == L"health" || k == L"power" || k == L"upd"; }
 static bool BatteryKey(const std::wstring& k) { return k == L"health" || k == L"power"; }
@@ -2748,6 +3042,7 @@ static bool Available(const std::wstring& k, bool battery) {
     if (k == L"kb") return g_dev.Lights();
     if (k == L"flash") return g_dev.dgpu && g_dev.Lights();
     if (k == L"upd") return g_dev.appUpdates;
+    if (ScriptKey(k)) return ScriptOf(k) != nullptr;
     return true;
 }
 static Flow FlowItems(const MenuLayout& l, const std::vector<std::wstring>& keys, bool battery) {
@@ -2774,6 +3069,12 @@ static Flow FlowItems(const MenuLayout& l, const std::vector<std::wstring>& keys
     if (c) endRow();
     f.h = std::max(0.0, y - kCellGap);
     return f;
+}
+// Whether a change fits: neither the card nor the pad grows past the stage (one that already does may stay as it is).
+static constexpr double kMostCardH = 584;
+static bool Roomy(const MenuLayout& now, const MenuLayout& was, bool battery, bool pad) {
+    double h = FlowItems(now, pad ? now.spare : now.shown, battery).h;
+    return pad || h <= kMostCardH || h <= FlowItems(was, pad ? was.spare : was.shown, battery).h;
 }
 
 static MenuLayout ParseLayout(const std::wstring& s) {
@@ -2840,29 +3141,41 @@ static bool MoveItem(MenuLayout& l, const std::wstring& key, bool toSpare, const
 }
 // [layout-end]
 
+struct Scroller;
+// one of a big pill's two lines of text. Each slides sideways by itself, and only when it changes
+struct PillLine {
+    FrameworkElement el{nullptr};
+    Media::CompositeTransform xf{nullptr};
+    std::wstring cur, want;
+    bool sliding = false;
+};
 struct PillUi {
     Controls::Border pill{nullptr};
     Media::SolidColorBrush bg{nullptr};
     Controls::TextBlock title{nullptr}, sub{nullptr};
     Controls::Border prev{nullptr}, next{nullptr};
-    std::string prevCmd, nextCmd;
+    std::wstring prevKey, nextKey;   // what the arrows lead to: a GPU mode, or a profile's number; empty: nowhere
+    // What the arrows have picked, shown at once but applied only when no other step has followed for a moment, so
+    // stepping past a mode never switches to it
+    std::wstring pick;
+    DispatcherTimer pickTimer{nullptr};
+    bool sent = false;               // applied, and shown until the helper says it is so
+    std::shared_ptr<Scroller> name, small;      // the two lines: too long for the room between the arrows, they get smaller or scroll
     // text slides sideways (the widget's label sequence, turned horizontal)
-    Controls::StackPanel mid{nullptr};
-    Media::CompositeTransform midXf{nullptr};
-    std::wstring curTitle, curSub, wantTitle, wantSub;
+    PillLine top, low;               // the name; the small line under it
+    Media::Animation::Storyboard pulse{nullptr};
     double curIdx = -1;
     int lastDir = 1;                 // direction of the last arrow pressed (+1 = next)
-    bool sliding = false;
-    // two-colour diagonal stripes: a pending Optimized, a profile change, an Optimized switch
+    int slideDir = 1;                // which way the text goes; the latest change decides
+    // two-colour diagonal stripes: a pending Optimized, a change that is picked or on its way
     Controls::Border stripes{nullptr};
     Media::TranslateTransform stripeShift{nullptr};
     // one period: a | b (centred) | a  ->  a@0, a@lo, b@lo, b@hi, a@hi, a@1  (lo/hi = 0.5 -/+ half b's width)
     Media::GradientStop stop[6]{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-    Media::Animation::Storyboard stripeScroll{nullptr}, stripeFinish{nullptr};
-    std::wstring stripeKey;          // what they're showing ("opt", or the target being switched to)
+    Media::Animation::Storyboard stripeScroll{nullptr}, stripeMove{nullptr}, stripeBlend{nullptr};
+    Color stripeA{}, stripeB{};      // the colour being left, the colour being switched to
+    double stripeTo = 0;             // b's share, or where it is heading: 0.5 shown, 0 or 1 on their way out
     bool striped = false;
-    // title pulse while a requested switch is on its way
-    Media::Animation::Storyboard titlePulse{nullptr};
     Controls::Border ring{nullptr};  // keyboard selection ring
     Controls::Grid inner{nullptr};   // arrows and text (tighter when the pill is narrow)
     bool compact = false;
@@ -2883,6 +3196,10 @@ struct Scroller {
     // the box, shown only on the side where text is cut off (they cross-fade as the text glides)
     Shapes::Rectangle fadeL{nullptr}, fadeR{nullptr};
     Media::GradientStop fadeLStop{nullptr}, fadeLClear{nullptr}, fadeRStop{nullptr}, fadeRClear{nullptr};
+    // a bar's line lies on two colours: a second pair for the filled part, and what else moves along with the text
+    Shapes::Rectangle fillL{nullptr}, fillR{nullptr};
+    Media::GradientStop fillLStop{nullptr}, fillLClear{nullptr}, fillRStop{nullptr}, fillRClear{nullptr};
+    Media::TranslateTransform along{nullptr};
 };
 static constexpr double kFadeW = 14;     // px of each soft edge
 
@@ -2893,7 +3210,9 @@ struct TileUi {
     Controls::TextBlock icon{nullptr}, title{nullptr}, sub{nullptr};
     Controls::StackPanel txt{nullptr};
     Shapes::Path iconPath{nullptr};  // drawn icon in place of the font glyph (the Optimized bolt)
+    Controls::Image pic{nullptr};    // or one the user brought
     bool on = false, enabled = true;
+    Color painted = cTileOff;
     std::function<void()> tap;
     Media::Animation::Storyboard pulse{nullptr};   // while its change is being applied
 };
@@ -2934,7 +3253,13 @@ struct BarPill {
     bool chevOn = false;
     double chevX0 = -1, chevX1 = -1; // where the chevrons' ends are or are heading (px)
     Controls::StackPanel txt{nullptr};   // title + details (pulses while a limit is being applied)
-    Media::Animation::Storyboard txtPulse{nullptr};
+    Media::Animation::Storyboard txtPulse{nullptr}, holdPulse{nullptr};
+    // title and details, too long for the bar: a little smaller if that is enough, else they scroll between a tile's text edges.
+    // Their soft edges lie over the text, not in it: the text is also the mask of the dark copy
+    std::shared_ptr<Scroller> line[2];
+    Controls::Canvas edge[2]{nullptr, nullptr}, fillEdge[2]{nullptr, nullptr};
+    Controls::Canvas tintClip[2]{nullptr, nullptr};
+    Controls::Grid tintAt[2]{nullptr, nullptr};      // move along with their line
     Media::SolidColorBrush fillBrush{nullptr};
     // The fill is a full-width layer revealed by a composition inset clip, so it slides on the
     // compositor (smooth, off the UI thread; a Width animation re-ran layout every frame and stuttered).
@@ -3022,13 +3347,17 @@ struct MenuSlot {
         Controls::Border cover{nullptr}, ring{nullptr};
         Controls::Canvas tab{nullptr};
         Shapes::Path tabArc{nullptr};
+        Controls::Border pencil{nullptr};  // the user's own buttons: to change it
         Tween x, y;                        // px: x in its card; y from the items'' bottom (live) or top (entry)
     } side[2];
     Controls::StackPanel entryText{nullptr};
-    Controls::TextBlock entryIcon{nullptr};
+    Controls::TextBlock entryIcon{nullptr}, entryName{nullptr};
+    Controls::Image entryPic{nullptr};
+    std::shared_ptr<Scroller> entryLine;
     Tween w, lift;
     int row = 0;
     bool compact = false;                  // 2 cells or fewer: the short version
+    bool going = false;                    // into the trash can: shrinking, then gone
 };
 
 // what it can say, what the tick does, and what it is called when counted ("+ 2 statistic errors"; see ActionFrames)
@@ -3049,7 +3378,7 @@ struct ActionUi {
     Tween e, turn;                         // grown in 0..1; the glyph's one turn as it appears
     bool on = false, asking = false;
     bool ultimate = false;                 // the arrow to Ultimate was used while Eco waits on Linux: the bar asks first
-    int install = 0;                       // the Updates tile was clicked: the bar asks before this many are installed
+    int install = 0;                       // the Updates tile was clicked: the bar asks before this many are installed; -1: one to do yourself
     std::wstring text, cur;
     ActionItem item;                       // the one showing
     std::vector<ActionItem> frames;        // the worst one, then the rest counted by type; the bar flips through them
@@ -3076,6 +3405,7 @@ struct OptionUi {
     Controls::Border box{nullptr};
     Controls::TextBlock text{nullptr};
     Media::SolidColorBrush bg{nullptr}, ink{nullptr};
+    std::shared_ptr<bool> lit = std::make_shared<bool>(false);      // on, for its hover
     bool on = false, set = false;
 };
 struct SwitchUi {
@@ -3129,7 +3459,19 @@ struct SettingsUi {
     std::vector<FeatureUi> features;
     Controls::Border importBtn{nullptr}, pickBtn{nullptr};
     std::wstring note;                     // why a font couldn't be used
-    std::vector<OptionUi> fonts, weights, langs;
+    std::vector<OptionUi> fonts, weights, langs, same;
+    // Appearance: the colours, and the picker for one's own in the font's place
+    std::vector<std::pair<std::wstring, Controls::Border>> dots;       // by colour, in the ring of the chosen one; "own" the last
+    Shapes::Ellipse ownDot{nullptr}, fieldKnob{nullptr}, hueKnob{nullptr};
+    Controls::StackPanel fontPart{nullptr};
+    Controls::Canvas picker{nullptr};
+    Controls::Border field{nullptr}, hue{nullptr};
+    Media::SolidColorBrush fieldBg{nullptr};
+    Controls::TextBox hex{nullptr};
+    Tween pickE;
+    double pickH = 0, pickS = 0.5, pickV = 1;
+    bool picking = false;
+    int pickDrag = 0;                      // 1 on the field, 2 on the strip
     std::shared_ptr<StepperUi> where, place;           // Position: which display, and where in its taskbar
     int stepKey = 0, stepOver = -1;                    // the one the arrow keys are on, the one under the pointer (0, 1)
     bool stepNav = false;                              // arrow keys in use: it has a ring
@@ -3142,35 +3484,94 @@ struct SettingsUi {
     bool on = false, shown = false, sure = false;      // sure: asked once about queueing on an untested laptop
 };
 
+// "Add your own": the pill at the foot of the pad, and the form. The pad shrinks to the form and is its box; pill and hidden
+// items make way. All of that is one movement: e, from the pill (0) to the form (1).
+struct AddUi {
+    Controls::Border pill{nullptr}, box{nullptr}, edge{nullptr};
+    Media::SolidColorBrush bg{nullptr}, line{nullptr};
+    Controls::ScrollViewer mid{nullptr};       // what is between the name and the buttons: scrolls if there is too much
+    Controls::StackPanel midIn{nullptr}, say{nullptr}, saveIn{nullptr};
+    Controls::TextBlock sayGlyph{nullptr}, saveWarn{nullptr};
+    Media::TranslateTransform saveY{nullptr};
+    std::wstring saveNow, saveWant;            // what the button says, and is to say
+    bool saveBad = false, saveBadWant = false, saveRolls = false;
+    DispatcherTimer refusedTimer{nullptr};
+    Media::RectangleGeometry clip{nullptr}, lookClip{nullptr};
+    Controls::Grid rest{nullptr}, trash{nullptr}, lookBox{nullptr}, iconGrid{nullptr};
+    Controls::TextBlock trashGlyph{nullptr}, trashText{nullptr}, iconError{nullptr};
+    Controls::Image pic{nullptr};
+    Controls::Border iconX{nullptr};
+    Controls::Canvas pages{nullptr};
+    Media::TranslateTransform shift{nullptr};
+    Controls::StackPanel page[2]{nullptr, nullptr}, look{nullptr};
+    Controls::TextBlock head[2]{nullptr, nullptr}, sayText{nullptr}, glyph{nullptr}, removeText{nullptr}, nextText{nullptr}, saveText{nullptr}, types{nullptr}, file{nullptr},
+        script{nullptr}, error{nullptr};
+    Controls::TextBox name{nullptr};
+    Media::SolidColorBrush roundBg{nullptr};
+    std::vector<std::pair<std::wstring, Controls::Border>> icons, colors;
+    Controls::Border round{nullptr}, hue{nullptr}, remove{nullptr}, drop{nullptr}, save{nullptr};
+    Controls::Grid fileRow{nullptr};
+    Controls::StackPanel full{nullptr};
+    Controls::ScrollViewer read{nullptr};
+    Shapes::Ellipse knob{nullptr};
+    SwitchUi admin, ask;
+    Tween e, h, x, lookE;                      // h: the form's height; x: which page; lookE: icons and colours, 0..1
+    double base[2] = {0, 0};                   // each page's height without them
+    Media::Animation::Storyboard pulse{nullptr};
+    DispatcherTimer timer{nullptr};
+    bool over = false, shown = false, dragHue = false;
+};
+
 struct MenuUi {
     Controls::Primitives::Popup popup{nullptr};
     Controls::Border card{nullptr};
     Media::CompositeTransform cardXf{nullptr};
     // the stage (see "The menu's stage"): one fixed-size popup with the card and, in edit mode, the spare pad
-    Controls::Canvas stage{nullptr}, cardGroup{nullptr}, padGroup{nullptr}, padPlus{nullptr};
+    Controls::Canvas stage{nullptr}, cardGroup{nullptr}, padGroup{nullptr}, padItems{nullptr}, padPlus{nullptr};
     Controls::Border pad{nullptr}, editBtn{nullptr};
     Controls::TextBlock padCaption{nullptr}, editGlyph{nullptr};
     Media::SolidColorBrush editBg{nullptr};
     Media::TranslateTransform padXf{nullptr};
     double cardX = 0, padX = 0;
+    double screenH = 0;                // how tall the screen is; the card is drawn no taller than half of it (see FitTo)
+    Tween fit;                         // how large it is drawn
+    Media::ScaleTransform cardFit{nullptr};
     Edge edge = kBottom;               // the taskbar's: the menu opens away from it
     MenuLayout layout;
     SettingsUi set;
+    AddUi add;
+    std::map<std::wstring, std::unique_ptr<TileUi>> own;       // the user's own buttons, by key; kept until the menu goes
+    std::wstring armed;                // the one that asks "Confirm?" or "Stop?"
+    std::wstring trash;                // right-clicked in the pad: the pill is a trash can for it
+    bool trashDrag = false, trashHot = false;                  // so it is while one of them is dragged; over it
+    double pressX = 0, pressY = 0;
+    DispatcherTimer trashTimer{nullptr};
+    std::map<std::wstring, Media::Imaging::WriteableBitmap> pics;      // icons the user brought, by id and ink
+    DispatcherTimer armTimer{nullptr};
     std::vector<std::unique_ptr<MenuSlot>> slots;
     int rowCount = 0;
     bool batAvail = true;              // no battery: its two bars are left out
-    Tween shownH, padHt;               // height of the items on the card; of the pad
+    Tween shownH, padHt;               // height of the items on the card; of the pad, without a form that needs more (PadH)
+    double spareH = 0, padScroll = 0, padGoal = 0, padTau = 70, padTickAt = 0;      // the hidden items scroll in what is left of it
+    Tween padS;                        // that scroll while the form moves
+    Media::RectangleGeometry padClip{nullptr};
+    Shapes::Rectangle padBar{nullptr};
     ActionUi action;
     bool editing = false, padShown = false, settled = false;
     std::wstring dragKey, lastHover;   // the item being dragged; the one it last made way for
     bool dragLive = true;              // the look it has now: as on the card, or as in the pad
     double dragX = 0, dragY = 0, dragOffX = 0, dragOffY = 0;
     bool sizing = false, sizeMoved = false;
+    int sizeSide = 0;                  // on the card (0) or in the pad (1)
     double sizeLeft = 0;
     std::wstring lastSource;           // to spot plugging in while the menu is open
     winrt::Windows::UI::Xaml::DispatcherTimer tailTimer{nullptr};
     Controls::TextBlock permText{nullptr};
     std::vector<std::pair<Controls::TextBlock, const wchar_t*>> said;      // see Say
+    Media::SolidColorBrush onFill = Brush(cTileOn), onInk = Brush(cTextOn);    // the scheme's, for what never changes otherwise
+    std::vector<Media::SolidColorBrush> onSoft;        // its ink as a faint fill: the buttons on the charge limit's bar
+    bool mainOver[2] = {false, false};                 // the pointer is over the form's Next / Add
+    Media::SolidColorBrush mainBg[2]{nullptr, nullptr};
     Controls::Border onceBtn{nullptr}, permBtn{nullptr};
     PillUi gpu, prof;
     TileUi kb, flash, gh, opt, fn;
@@ -3228,15 +3629,15 @@ static void Say(Controls::TextBlock const& t, const wchar_t* en) {
 static void StopScroll(Scroller& s) {
     if (s.sb) { s.sb.Stop(); s.sb = nullptr; }
     s.shift.X(0);
+    if (s.along) s.along.X(0);
     s.overflow = 0;
-    s.fadeL.Opacity(0);
-    s.fadeR.Opacity(0);
+    for (auto& r : {s.fadeL, s.fadeR, s.fillL, s.fillR}) if (r) r.Opacity(0);
 }
 
 // the soft edges take the colour of whatever is behind the text (the tile, on or off), changing with
 // the tile's own colour (same 350 ms ease) so no edge shows as a band while the tile turns on or off
 static void AnimateStop(Media::GradientStop s, Color to, bool animate, int ms = 350) {
-    if (!animate || AnimScale() == 0) { s.Color(to); return; }
+    if (!animate || AnimScale() == 0 || s.Color() == to) { s.Color(to); return; }
     Anim::ColorAnimation a;
     a.To(to);
     a.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(ms)));
@@ -3258,8 +3659,13 @@ static void SetScrollEdge(Scroller& s, Color bg, bool animate = false, int ms = 
     AnimateStop(s.fadeRStop, bg, animate, ms); AnimateStop(s.fadeRClear, clear, animate, ms);
 }
 
+static void SetFillEdge(Scroller& s, Color c, bool animate) {
+    AnimateStop(s.fillLStop, c, animate); AnimateStop(s.fillLClear, Alpha(c, 0), animate);
+    AnimateStop(s.fillRStop, c, animate); AnimateStop(s.fillRClear, Alpha(c, 0), animate);
+}
+
 static void RefreshScroll(Scroller& s) {
-    double bw = s.box.ActualWidth(), h = s.box.Height();
+    double bw = std::isnan(s.box.Width()) ? s.box.ActualWidth() : s.box.Width(), h = s.box.Height();
     if (bw <= 0) return;
     Media::RectangleGeometry clip;
     clip.Rect(wf::Rect{0, -2, (float)bw, (float)(h + 4)});
@@ -3272,15 +3678,18 @@ static void RefreshScroll(Scroller& s) {
         ov = need() - bw;
     }
     // edges: a 14 px gradient at each end of the box
-    for (auto r : {s.fadeL, s.fadeR}) { r.Width(kFadeW); r.Height(h + 4); }
-    Controls::Canvas::SetTop(s.fadeL, -2);
-    Controls::Canvas::SetTop(s.fadeR, -2);
-    Controls::Canvas::SetLeft(s.fadeL, 0);
-    Controls::Canvas::SetLeft(s.fadeR, bw - kFadeW);
+    for (auto& r : {s.fadeL, s.fadeR, s.fillL, s.fillR}) {
+        if (!r) continue;
+        r.Width(kFadeW);
+        r.Height(h + 4);
+        Controls::Canvas::SetTop(r, -2);
+        Controls::Canvas::SetLeft(r, r == s.fadeL || r == s.fillL ? 0 : bw - kFadeW);
+    }
     if (ov <= 1 || !g_menu || !g_menu->open) { StopScroll(s); return; }
     if (AnimScale() == 0) {                   // no animation: still soften the cut-off end
         StopScroll(s);
         s.fadeR.Opacity(1);
+        if (s.fillR) s.fillR.Opacity(1);
         return;
     }
     if (s.sb && std::abs(ov - s.overflow) < 0.5) return;   // already scrolling this text
@@ -3322,6 +3731,9 @@ static void RefreshScroll(Scroller& s) {
     s.sb.Children().Append(track(s.shift, L"X", 0, -(ov + 2)));
     s.sb.Children().Append(track(s.fadeL, L"Opacity", 0, 1));
     s.sb.Children().Append(track(s.fadeR, L"Opacity", 1, 0));
+    if (s.along) s.sb.Children().Append(track(s.along, L"X", 0, -(ov + 2)));
+    if (s.fillL) s.sb.Children().Append(track(s.fillL, L"Opacity", 0, 1));
+    if (s.fillR) s.sb.Children().Append(track(s.fillR, L"Opacity", 1, 0));
     s.sb.Begin();
     s.startMs = NowMs();
     s.onceMs = (2 * hold + travel) * 1000;
@@ -3344,8 +3756,10 @@ static Anim::DoubleAnimation DA(DependencyObject target, const wchar_t* prop, do
     return a;
 }
 
+static bool g_colorNow = false;                        // the scheme follows the pointer: no blending on the way
 static void AnimateColor(Media::SolidColorBrush b, Color to, int ms = 350) {
     if (AnimScale() == 0) { b.Color(to); return; }
+    if (g_colorNow) ms = 1;
     Anim::ColorAnimation a;
     a.To(to);
     a.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(ms)));
@@ -3391,15 +3805,6 @@ static void FitItself(Controls::TextBlock const& t) {
         fit(t);
     });
 }
-static Controls::Viewbox Snug(UIElement const& row) {
-    Controls::Viewbox v;
-    v.StretchDirection(Controls::StretchDirection::DownOnly);
-    v.HorizontalAlignment(HorizontalAlignment::Left);
-    v.VerticalAlignment(VerticalAlignment::Center);
-    v.Child(row);
-    return v;
-}
-
 static Controls::TextBlock MenuText(double size, uint16_t weight, Color c) {
     Controls::TextBlock t;
     t.FontFamily(UiFont());
@@ -3439,40 +3844,144 @@ static Controls::Border RoundButton(double size, const wchar_t* glyph, Color fg,
     return b;
 }
 
-static void AskUltimate(bool on);
-// A pill's ‹ or › (clicked, or an arrow key): send its command and show the request at once.
-static void StepPill(bool isGpu, bool next) {
-    if (!g_menu) return;
+static void SetArrow(Controls::Border b, bool enabled) {
+    b.Opacity(enabled ? 1.0 : 0.25);
+    b.IsHitTestVisible(enabled);
+}
+
+// ---- what the two pills step through ----
+struct Stop { std::wstring key; std::vector<std::string> cmds; };      // cmds: what it takes to get there from here; none: it is where we are
+
+// GPU: Eco, Hybrid, Ultimate, as far as they can be reached. Nothing is left out for the current mode: what can't switch
+// live (anything to or from Ultimate) goes through the reboot flow, or to G-Helper's window where queueing is off.
+static std::vector<Stop> GpuStops() {
+    auto& w = *g_w;
+    if (!g_dev.dgpu) return {};
+    if (w.mode == L"eco") return {{L"eco", {}}, {L"hybrid", {"gpu standard"}}};
+    if (w.mode == L"hybrid") {
+        if (w.pending == L"eco") return {{L"eco", {}}, {L"hybrid", {"gpu standard"}}};      // Eco after boot, still on its way
+        const bool queued = w.pending == L"ultimate";
+        std::vector<Stop> v;
+        if (g_dev.eco) v.push_back({L"eco", {"gpu eco"}});
+        v.push_back({L"hybrid", {}});
+        if (queued) for (auto& s : v) s.cmds.insert(s.cmds.begin(), "mux cancel");
+        if (queued) v.push_back({L"ultimate", {}});
+        else if (g_dev.mux) v.push_back({L"ultimate", {g_dev.queue ? "mux ultimate" : "open"}});     // under Optimized this ends it, as a manual pick does
+        return v;
+    }
+    if (!g_dev.queue) return {{L"hybrid", {"open"}}, {L"ultimate", {}}};
+    // booted Ultimate: Hybrid (or Optimized) and Eco are both "after reboot"
+    std::vector<Stop> v{{L"hybrid", {"mux hybrid"}}, {L"ultimate", {"mux cancel"}}};
+    if (g_dev.eco) v.insert(v.begin(), {L"eco", {"mux eco"}});
+    for (auto& s : v) if (s.key == (w.pending.empty() ? w.mode : w.pending)) s.cmds.clear();
+    return v;
+}
+
+// profiles: Silent, Balanced, Turbo, then G-Helper's custom ones that can be picked, and the running one in any case
+static std::vector<Stop> ProfileStops() {
+    auto& w = *g_w;
+    const int at = w.profSwitching >= 0 ? w.profSwitching : w.profId;
+    std::vector<Stop> v;
+    auto add = [&](int id, std::string cmd) {
+        v.push_back({std::to_wstring(id), {}});
+        if (id != at) v.back().cmds.push_back("profile " + cmd);
+    };
+    add(0, "silent"); add(1, "balanced"); add(2, "turbo");
+    for (auto& c : g_customs) if (c.direct || c.id == w.profId) add(c.id, std::to_string(c.id));
+    return v;
+}
+static const Stop* StopOf(const std::vector<Stop>& v, const std::wstring& key) {
+    for (auto& s : v) if (s.key == key) return &s;
+    return nullptr;
+}
+
+// Where the arrows lead, from what is picked or else from where we are. A pick that can't be reached any more is dropped.
+static void SetStops(PillUi& p, const std::vector<Stop>& v, const std::wstring& here, bool canStep) {
+    const Stop* picked = StopOf(v, p.pick);
+    if (!canStep || !picked || (p.sent && picked->cmds.empty())) {
+        p.pick.clear();
+        p.sent = false;
+    }
+    p.prevKey.clear();
+    p.nextKey.clear();
+    const std::wstring& at = p.pick.empty() ? here : p.pick;
+    for (size_t i = 0; canStep && i < v.size(); i++) {
+        if (v[i].key != at) continue;
+        if (i > 0) p.prevKey = v[i - 1].key;
+        if (i + 1 < v.size()) p.nextKey = v[i + 1].key;
+    }
+    SetArrow(p.prev, !p.prevKey.empty());
+    SetArrow(p.next, !p.nextKey.empty());
+}
+
+static constexpr int kPickMs = 700;      // longer than it takes to swipe again
+
+// The pick stands: send it, and show the switch at once (the helper confirms it).
+static void ApplyPick(bool isGpu) {
+    if (!g_menu || !g_w) return;
     auto& pu = isGpu ? g_menu->gpu : g_menu->prof;
-    std::string c = next ? pu.nextCmd : pu.prevCmd;   // a copy: RefreshMenu below rewrites the commands
-    if (c.empty()) return;                           // end of the row, or the pill is busy
+    if (pu.pickTimer) pu.pickTimer.Stop();
+    if (pu.pick.empty()) return;
+    const std::wstring key = pu.pick;
+    const auto stops = isGpu ? GpuStops() : ProfileStops();
+    const Stop* to = StopOf(stops, key);
+    const bool send = !pu.sent && to && !to->cmds.empty() && g_connected;
+    // a queued mode shows once the helper has it: until then the pick stays, a few seconds at most
+    pu.sent = send && isGpu && to->cmds.back().rfind("gpu ", 0) != 0;
+    if (pu.sent && pu.pickTimer) {
+        pu.pickTimer.Interval(std::chrono::seconds(4));
+        pu.pickTimer.Start();
+    }
+    if (!pu.sent) pu.pick.clear();
+    if (send) {
+        for (auto& c : to->cmds) SendCommand(c);
+        if (!isGpu) EachCopy([&] { SetProfSwitching(_wtoi(key.c_str())); });      // the ring breathes
+        else if (!pu.sent)
+            EachCopy([&] {
+                g_w->switching = key;
+                g_w->autoOpt = false;        // a manual pick ends Optimized (the helper confirms)
+                MaybeStartSwitchWait();      // the widget starts "Switching" now
+            });
+    }
+    RefreshMenu();
+}
+
+static void AskUltimate(bool on);
+// A pill's ‹ or › (clicked, swiped, or an arrow key): one step on, applied once the steps have stopped.
+static void StepPill(bool isGpu, bool next) {
+    if (!g_menu || !g_w) return;
+    auto& pu = isGpu ? g_menu->gpu : g_menu->prof;
+    const std::wstring key = next ? pu.nextKey : pu.prevKey;      // a copy: RefreshMenu below sets them again
+    if (key.empty()) return;                         // end of the row, or the pill is busy
     if (isGpu) {
-        // Ultimate, with the block for Linux's Eco still in place, leaves Linux without its display driver
-        if (c == "mux ultimate" && g_dev.linuxEco) { AskUltimate(true); return; }
+        const auto stops = GpuStops();
+        const Stop* to = StopOf(stops, key);
+        const std::string first = to && !to->cmds.empty() ? to->cmds[0] : "";
+        // These two switch nothing yet, so they don't wait. Ultimate, with the block for Linux's Eco still in place, leaves
+        // Linux without its display driver: that is asked first. What can't be done from here, G-Helper can.
+        if ((first == "mux ultimate" && g_dev.linuxEco) || first == "open") {
+            pu.pick.clear();
+            if (pu.pickTimer) pu.pickTimer.Stop();
+            RefreshMenu();
+            if (first != "open") { AskUltimate(true); return; }
+            AllowSetForegroundWindow(ASFW_ANY);
+            SendCommand(first);
+            CloseMenu();
+            return;
+        }
         if (g_menu->action.ultimate) AskUltimate(false);
     }
-    if (c == "open") {                               // can't be done from here: G-Helper can
-        AllowSetForegroundWindow(ASFW_ANY);
-        SendCommand(c);
-        CloseMenu();
-        return;
-    }
     pu.lastDir = next ? 1 : -1;
-    SendCommand(c);
-    // live GPU switches take seconds: show the target at once (the helper confirms it)
-    if (isGpu && g_w && c.rfind("gpu ", 0) == 0) {
-        EachCopy([&] {
-            g_w->switching = c == "gpu eco" ? L"eco" : L"hybrid";
-            g_w->autoOpt = false;        // a manual pick ends Optimized (the helper confirms)
-            MaybeStartSwitchWait();      // the widget starts "Switching" at the click
-        });
-        RefreshMenu();
+    pu.pick = key;
+    pu.sent = false;
+    if (!pu.pickTimer) {
+        pu.pickTimer = DispatcherTimer();
+        pu.pickTimer.Tick([isGpu](auto&&, auto&&) { ApplyPick(isGpu); });
     }
-    // profile changes take a moment too: stripes on the pill, the ring breathing, at once
-    if (!isGpu && g_w && c.rfind("profile ", 0) == 0) {
-        EachCopy([&] { SetProfSwitching(c == "profile silent" ? 0 : c == "profile turbo" ? 2 : 1); });
-        RefreshMenu();
-    }
+    pu.pickTimer.Stop();                             // counts from the last step
+    pu.pickTimer.Interval(std::chrono::milliseconds(kPickMs));
+    pu.pickTimer.Start();
+    RefreshMenu();
 }
 
 // Arrow-key feedback: the round button the key stands for darkens briefly, as if pressed.
@@ -3517,7 +4026,7 @@ static bool TouchpadReversed() {
 
 static void SwipeStep(bool isGpu, bool next) {
     auto& pu = isGpu ? g_menu->gpu : g_menu->prof;
-    if (!(next ? pu.nextCmd : pu.prevCmd).empty()) FlashButton(next ? pu.next : pu.prev);
+    if (!(next ? pu.nextKey : pu.prevKey).empty()) FlashButton(next ? pu.next : pu.prev);
     StepPill(isGpu, next);
 }
 
@@ -3550,6 +4059,7 @@ static void SwipePill(bool isGpu, Input::PointerRoutedEventArgs const& e) {
     if (int d = SwipeDir(e)) SwipeStep(isGpu, d > 0);
 }
 static bool StepperStep(int i, bool next);
+static void AddStep(int n);
 
 // which pill the mouse pointer is over: 0 GPU, 1 profile, 2 and 3 Position's two, -1 none
 static int PillUnderCursor() {
@@ -3575,12 +4085,18 @@ static int PillUnderCursor() {
 }
 
 static void PadSwipe(bool right) {
+    if (g_menu && g_menu->editing && g_add.open && g_menu->add.over && NowMs() - g_wheelStep >= 600) {
+        g_padStep = NowMs();
+        AddStep(right ? 1 : 0);
+        return;
+    }
     int pill = PillUnderCursor();
     if (pill < 0 || !MenuSettled() || g_menu->editing || NowMs() - g_wheelStep < 600) return;
     g_padStep = NowMs();
     if (pill >= 2) StepperStep(pill - 2, right);
     else SwipeStep(pill == 0, right);
 }
+static std::shared_ptr<Scroller> MakeScroller(double size, uint16_t weight, Color c, FrameworkElement const& what);
 static PillUi MakePill(bool isGpu) {
     PillUi p;
     p.pill = Controls::Border();
@@ -3642,15 +4158,24 @@ static PillUi MakePill(bool isGpu) {
     Controls::StackPanel mid;
     mid.VerticalAlignment(VerticalAlignment::Center);
     mid.HorizontalAlignment(HorizontalAlignment::Center);
-    p.mid = mid;
-    p.midXf = Media::CompositeTransform();
-    mid.RenderTransform(p.midXf);
-    p.title = MenuText(20, 600, cInk);
-    p.title.HorizontalAlignment(HorizontalAlignment::Center);
-    p.sub = MenuText(12, 500, Alpha(cInk, 0.72));
-    p.sub.HorizontalAlignment(HorizontalAlignment::Center);
-    mid.Children().Append(p.title);
-    mid.Children().Append(p.sub);
+    p.name = MakeScroller(20, 600, cInk, nullptr);
+    p.small = MakeScroller(12, 500, Alpha(cInk, 0.72), nullptr);
+    for (auto& s : {p.name, p.small}) {
+        s->size = [t = s->text](double v) { t.FontSize(v); };
+        s->box.HorizontalAlignment(HorizontalAlignment::Center);
+    }
+    p.title = p.name->text;
+    p.sub = p.small->text;
+    Controls::Grid low;                              // slides, while the line in it pulses
+    low.Children().Append(p.small->box);
+    mid.Children().Append(p.name->box);
+    mid.Children().Append(low);
+    p.top.el = p.name->box;
+    p.low.el = low;
+    for (auto* l : {&p.top, &p.low}) {
+        l->xf = Media::CompositeTransform();
+        l->el.RenderTransform(l->xf);
+    }
     Controls::Grid::SetColumn(p.prev, 0);
     Controls::Grid::SetColumn(mid, 1);
     Controls::Grid::SetColumn(p.next, 2);
@@ -3666,59 +4191,79 @@ static PillUi MakePill(bool isGpu) {
 // arrow pressed (220 ms, 18 px) and the new text slides in from that arrow's side (240 ms), both
 // ease-in-out. Changes that arrive mid-slide are picked up when the new text comes in.
 static void FadeTo(UIElement e, double to, int ms = 140);
-static void SlideStep(bool isGpu, int dir);
+static void SlideStep(bool isGpu, bool top, int dir);
+static Anim::Storyboard MakePulse(UIElement const& target);
 
-// smaller rather than under the arrows, for the longer names of other languages
-static void PillText(PillUi& p, const std::wstring& title, const std::wstring& sub) {
-    auto fit = [&](Controls::TextBlock const& t, const std::wstring& s, double size) {
-        t.Text(s);
-        t.FontSize(size);
-        for (int i = 0; g_lang && i < 3; i++) {
-            t.Measure(wf::Size{INFINITY, INFINITY});
-            double need = t.DesiredSize().Width, room = p.compact ? 86 : 204;
-            if (need <= room) break;
-            t.FontSize(std::max(8.5, t.FontSize() * room / need - 0.1));
-        }
+// both lines keep to the room between the arrows: a little smaller if that is enough, else they scroll
+static void PillText(PillUi& p, const std::wstring* title, const std::wstring* sub) {       // nullptr: stays as it is
+    const double room = p.compact ? 86 : 204;
+    auto fit = [&](Scroller& s, const std::wstring& text, double size) {
+        s.full = size;
+        s.text.Text(text);
+        s.text.FontSize(size);
+        s.text.Measure(wf::Size{INFINITY, INFINITY});
+        auto need = s.text.DesiredSize();
+        s.box.Width(std::min(room, std::ceil((double)need.Width)));
+        s.box.Height(need.Height);
+        RefreshScroll(s);
     };
-    fit(p.title, title, p.compact ? 15 : 20);          // "Balanced" clear of the arrows
-    fit(p.sub, sub, p.compact ? 11 : 12);
+    if (sub) fit(*p.small, *sub, p.compact ? 11 : 12);
+    if (title) fit(*p.name, *title, p.compact ? 15 : 20);           // "Balanced" clear of the arrows
+}
+
+// a change on its way: the small line that says so pulses, the name stands still
+static void SetPillPulse(PillUi& p, bool on) {
+    if (AnimScale() == 0) on = false;
+    if (on == (bool)p.pulse) return;
+    if (p.pulse) { p.pulse.Stop(); p.pulse = nullptr; p.small->box.Opacity(1); }
+    if (!on) return;
+    p.pulse = MakePulse(p.small->box);
+    p.pulse.Begin();
 }
 
 static void SetPillText(bool isGpu, const std::wstring& title, const std::wstring& sub, double idx) {
     auto& p = isGpu ? g_menu->gpu : g_menu->prof;
-    p.wantTitle = title;
-    p.wantSub = sub;
+    p.top.want = title;
+    p.low.want = sub;
     bool show = g_menu->open && !g_menu->closing && AnimScale() > 0 && p.curIdx >= 0;
     if (!show) {
-        PillText(p, title, sub);
-        p.curTitle = title; p.curSub = sub; p.curIdx = idx;
+        PillText(p, &title, &sub);
+        p.top.cur = title; p.low.cur = sub; p.curIdx = idx;
         return;
     }
-    if (title == p.curTitle && sub == p.curSub) return;
-    int dir = idx > p.curIdx ? 1 : idx < p.curIdx ? -1 : p.lastDir;
+    if (idx != p.curIdx) p.slideDir = idx > p.curIdx ? 1 : -1;
+    else if (title != p.top.cur) p.slideDir = p.lastDir;
     p.curIdx = idx;
-    if (!p.sliding) SlideStep(isGpu, dir);
+    for (bool top : {true, false}) {
+        auto& l = top ? p.top : p.low;
+        if (!l.sliding && l.want != l.cur) SlideStep(isGpu, top, p.slideDir);
+    }
 }
 
-static void SlideStep(bool isGpu, int dir) {
+static void SlideStep(bool isGpu, bool top, int dir) {
     auto& p = isGpu ? g_menu->gpu : g_menu->prof;
-    p.sliding = true;
+    auto& l = top ? p.top : p.low;
+    l.sliding = true;
+    const double k = p.pick.empty() ? 1 : 0.5;         // stepping: twice as fast, so the name keeps up
     Anim::Storyboard out;
-    out.Children().Append(DA(p.mid, L"Opacity", 1, 0, 220, 0, Anim::EasingMode::EaseInOut));
-    out.Children().Append(DA(p.midXf, L"TranslateX", 0, -18.0 * dir, 220, 0, Anim::EasingMode::EaseInOut));
-    out.Completed([isGpu, dir](auto&&, auto&&) {
+    out.Children().Append(DA(l.el, L"Opacity", 1, 0, 220 * k, 0, Anim::EasingMode::EaseInOut));
+    out.Children().Append(DA(l.xf, L"TranslateX", 0, -18.0 * dir, 220 * k, 0, Anim::EasingMode::EaseInOut));
+    out.Completed([isGpu, top, k](auto&&, auto&&) {
         if (!g_menu) return;
         auto& q = isGpu ? g_menu->gpu : g_menu->prof;
-        PillText(q, q.wantTitle, q.wantSub);
-        q.curTitle = q.wantTitle; q.curSub = q.wantSub;
+        const int dir = q.slideDir;                    // another step may have come meanwhile
+        auto& n = top ? q.top : q.low;
+        n.cur = n.want;
+        PillText(q, top ? &n.cur : nullptr, top ? nullptr : &n.cur);
         Anim::Storyboard in;
-        in.Children().Append(DA(q.mid, L"Opacity", 0, 1, 240, 0, Anim::EasingMode::EaseInOut));
-        in.Children().Append(DA(q.midXf, L"TranslateX", 18.0 * dir, 0, 240, 0, Anim::EasingMode::EaseInOut));
-        in.Completed([isGpu, dir](auto&&, auto&&) {
+        in.Children().Append(DA(n.el, L"Opacity", 0, 1, 240 * k, 0, Anim::EasingMode::EaseInOut));
+        in.Children().Append(DA(n.xf, L"TranslateX", 18.0 * dir, 0, 240 * k, 0, Anim::EasingMode::EaseInOut));
+        in.Completed([isGpu, top](auto&&, auto&&) {
             if (!g_menu) return;
             auto& r = isGpu ? g_menu->gpu : g_menu->prof;
-            r.sliding = false;
-            if (r.wantTitle != r.curTitle || r.wantSub != r.curSub) SlideStep(isGpu, dir);   // changed again meanwhile
+            auto& e = top ? r.top : r.low;
+            e.sliding = false;
+            if (e.want != e.cur) SlideStep(isGpu, top, r.slideDir);   // changed again meanwhile
         });
         in.Begin();
     });
@@ -3744,50 +4289,86 @@ static Anim::Storyboard MakePulse(UIElement const& target) {
     return sb;
 }
 
-static void SetTitlePulse(PillUi& p, bool on) {
-    if (on == (bool)p.titlePulse) return;
-    if (!on) {
-        p.titlePulse.Stop();
-        p.titlePulse = nullptr;
-        p.title.Opacity(1);
-        return;
-    }
-    if (AnimScale() == 0) return;
-    p.titlePulse = MakePulse(p.title);
-    p.titlePulse.Begin();
-}
-
 // ---- two-colour diagonal stripes on a pill ----
-// a = the colour being left, b = the colour being switched to. They scroll sideways while shown.
-// When the switch lands, b's stripes widen until they fill the pill (the pill's own colour is b by
-// then), and the stripes go. If it doesn't land, they just fade out.
-// bw = b's share of each period (0.5 = equal stripes, 1 = b fills), centred in the period
+// a = the colour being left, b = the colour being switched to. They scroll sideways while shown. It is one movement: b opens
+// from hairlines to half of the pill with the first step, blends into the next colour with every further one, and widens until
+// it fills the pill when the switch lands. After a step back, or if the switch fails, b closes again.
+static constexpr double kStripeOff[4] = {-1, -1, 1, 1};      // stops 1 to 4 sit at 0.5 -/+ half of b's share
+static double StripeShare(PillUi& p) { return std::clamp((0.5 - p.stop[1].Offset()) * 2, 0.0, 1.0); }      // as it looks right now
 static void SetStripeSplit(PillUi& p, double bw) {
-    p.stop[1].Offset(0.5 - bw / 2);
-    p.stop[2].Offset(0.5 - bw / 2);
-    p.stop[3].Offset(0.5 + bw / 2);
-    p.stop[4].Offset(0.5 + bw / 2);
+    for (int i = 1; i <= 4; i++) p.stop[i].Offset(0.5 + kStripeOff[i - 1] * bw / 2);
 }
 
 static void HideStripes(PillUi& p) {
-    if (p.stripeScroll) { p.stripeScroll.Stop(); p.stripeScroll = nullptr; }
-    if (p.stripeFinish) { p.stripeFinish.Stop(); p.stripeFinish = nullptr; }
+    for (auto* sb : {&p.stripeScroll, &p.stripeMove, &p.stripeBlend}) if (*sb) { sb->Stop(); *sb = nullptr; }
     p.stripes.Opacity(0);
-    SetStripeSplit(p, 0.5);
+    SetStripeSplit(p, 0);
+    p.stripeTo = 0;
     p.striped = false;
-    p.stripeKey.clear();
 }
 
-static void ShowStripes(PillUi& p, const std::wstring& key, Color a, Color b) {
-    if (p.striped && p.stripeKey == key && !p.stripeFinish) return;
-    if (p.stripeFinish) { p.stripeFinish.Stop(); p.stripeFinish = nullptr; }
-    p.stripeKey = key;
-    p.stop[0].Color(a); p.stop[1].Color(a); p.stop[4].Color(a); p.stop[5].Color(a);
-    p.stop[2].Color(b); p.stop[3].Color(b);
-    SetStripeSplit(p, 0.5);
-    if (!p.striped) FadeTo(p.stripes, 1.0, 250);
-    else p.stripes.Opacity(1);
-    p.striped = true;
+// b's share, from what it is now. The real values are set first, so nothing depends on the animation finishing.
+static void MoveStripes(PillUi& p, double to, int ms, bool hide) {
+    const double from = StripeShare(p);
+    if (p.stripeMove) { p.stripeMove.Stop(); p.stripeMove = nullptr; }
+    SetStripeSplit(p, to);
+    p.stripeTo = to;
+    if (AnimScale() == 0) {
+        if (hide) HideStripes(p);
+        return;
+    }
+    p.stripeMove = Anim::Storyboard();
+    for (int i = 1; i <= 4; i++) {
+        auto a = DA(p.stop[i], L"Offset", 0.5 + kStripeOff[i - 1] * from / 2, 0.5 + kStripeOff[i - 1] * to / 2, ms, 0, Anim::EasingMode::EaseInOut);
+        a.EnableDependentAnimation(true);
+        p.stripeMove.Children().Append(a);
+    }
+    p.stripeMove.FillBehavior(Anim::FillBehavior::Stop);
+    PillUi* pp = &p;
+    p.stripeMove.Completed([pp, hide](auto&&, auto&&) {
+        if (!g_menu) return;
+        pp->stripeMove = nullptr;
+        if (hide) HideStripes(*pp);
+    });
+    p.stripeMove.Begin();
+}
+
+static void BlendStripes(PillUi& p, Color a, Color b, int ms) {
+    const Color fromA = p.stop[0].Color(), fromB = p.stop[2].Color();
+    if (p.stripeBlend) { p.stripeBlend.Stop(); p.stripeBlend = nullptr; }
+    p.stripeA = a;
+    p.stripeB = b;
+    Anim::Storyboard sb;
+    for (int i = 0; i < 6; i++) {
+        const bool isB = i == 2 || i == 3;
+        const Color from = isB ? fromB : fromA, to = isB ? b : a;
+        p.stop[i].Color(to);
+        if (from == to) continue;
+        Anim::ColorAnimation c;
+        c.From(from);
+        c.To(to);
+        c.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(ms)));
+        c.EnableDependentAnimation(true);
+        Anim::Storyboard::SetTarget(c, p.stop[i]);
+        Anim::Storyboard::SetTargetProperty(c, L"Color");
+        sb.Children().Append(c);
+    }
+    if (AnimScale() == 0 || !sb.Children().Size()) return;
+    sb.FillBehavior(Anim::FillBehavior::Stop);
+    p.stripeBlend = sb;
+    sb.Begin();
+}
+
+static void ShowStripes(PillUi& p, Color a, Color b) {
+    if (p.striped && p.stripeTo == 0.5 && p.stripeA == a && p.stripeB == b) return;
+    if (!p.striped) {                                 // unseen at first: all of it in the pill's colour
+        SetStripeSplit(p, 0);
+        for (int i = 0; i < 6; i++) p.stop[i].Color(i == 2 || i == 3 ? b : p.bg.Color());
+        p.stripes.Opacity(1);
+        p.striped = true;
+    }
+    BlendStripes(p, a, b, 240);
+    if (p.stripeTo != 0.5) MoveStripes(p, 0.5, 320, false);
     if (!p.stripeScroll && AnimScale() > 0) {
         Anim::DoubleAnimation sc;
         sc.From(0.0);
@@ -3803,40 +4384,13 @@ static void ShowStripes(PillUi& p, const std::wstring& key, Color a, Color b) {
     }
 }
 
-static void EndStripes(PillUi& p, bool landed) {
-    if (!p.striped || p.stripeFinish) return;
-    if (!landed || AnimScale() == 0) {
-        if (AnimScale() == 0) { HideStripes(p); return; }
-        FadeTo(p.stripes, 0.0, 300);
-        p.striped = false;
-        p.stripeKey.clear();
-        if (p.stripeScroll) { p.stripeScroll.Stop(); p.stripeScroll = nullptr; }
-        return;
-    }
-    // widen b's stripes outward on both sides (each b band grows from its centre: its edges move
-    // 0.25 -> 0 and 0.75 -> 1 of the period) over 450 ms until b fills, then remove them
-    p.stripeFinish = Anim::Storyboard();
-    for (int i = 1; i <= 4; i++) {
-        bool lower = i <= 2;
-        Anim::DoubleAnimation w;
-        w.From(lower ? 0.25 : 0.75);
-        w.To(lower ? 0.0 : 1.0);
-        w.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(450)));
-        w.EnableDependentAnimation(true);
-        Anim::CubicEase e;
-        e.EasingMode(Anim::EasingMode::EaseInOut);
-        w.EasingFunction(e);
-        Anim::Storyboard::SetTarget(w, p.stop[i]);
-        Anim::Storyboard::SetTargetProperty(w, L"Offset");
-        p.stripeFinish.Children().Append(w);
-    }
-    PillUi* pp = &p;
-    p.stripeFinish.Completed([pp](auto&&, auto&&) {
-        if (!g_menu) return;
-        pp->stripeFinish = nullptr;
-        HideStripes(*pp);
-    });
-    p.stripeFinish.Begin();
+// The pill is `now` again: b fills it if that is the new colour, else a closes over it.
+static void EndStripes(PillUi& p, Color now) {
+    if (!p.striped) return;
+    const bool fill = now == p.stripeB;
+    if (p.stripeTo == (fill ? 1 : 0)) return;         // on its way out already
+    if (!fill) BlendStripes(p, now, p.stripeB, 240);
+    MoveStripes(p, fill ? 1 : 0, fill ? 450 : 320, true);
 }
 
 // Fades to `to`, and leaves `to` as the element's real value: the storyboard stops holding its end
@@ -3851,6 +4405,22 @@ static void FadeTo(UIElement e, double to, int ms) {
     sb.Begin();
 }
 
+static Shapes::Rectangle FadeEdge(Media::GradientStop& solid, Media::GradientStop& clear, bool left) {
+    Media::LinearGradientBrush b;
+    b.StartPoint(wf::Point{0, 0.5f});
+    b.EndPoint(wf::Point{1, 0.5f});
+    solid = Media::GradientStop();
+    clear = Media::GradientStop();
+    solid.Offset(left ? 0.0 : 1.0);
+    clear.Offset(left ? 1.0 : 0.0);
+    b.GradientStops().Append(left ? solid : clear);
+    b.GradientStops().Append(left ? clear : solid);
+    Shapes::Rectangle r;
+    r.Fill(b);
+    r.Opacity(0);
+    r.IsHitTestVisible(false);
+    return r;
+}
 static std::shared_ptr<Scroller> MakeScroller(double size, uint16_t weight, Color c, FrameworkElement const& what = nullptr) {
     auto s = std::make_shared<Scroller>();
     s->text = MenuText(size, weight, c);
@@ -3867,24 +4437,8 @@ static std::shared_ptr<Scroller> MakeScroller(double size, uint16_t weight, Colo
     s->text.Text(L"");
     s->box.Children().Append(s->what);
     // soft edges (over the text): left = tile colour -> clear, right = clear -> tile colour
-    auto edge = [](Media::GradientStop& solid, Media::GradientStop& clear, bool left) {
-        Media::LinearGradientBrush b;
-        b.StartPoint(wf::Point{0, 0.5f});
-        b.EndPoint(wf::Point{1, 0.5f});
-        solid = Media::GradientStop();
-        clear = Media::GradientStop();
-        solid.Offset(left ? 0.0 : 1.0);
-        clear.Offset(left ? 1.0 : 0.0);
-        b.GradientStops().Append(left ? solid : clear);
-        b.GradientStops().Append(left ? clear : solid);
-        Shapes::Rectangle r;
-        r.Fill(b);
-        r.Opacity(0);
-        r.IsHitTestVisible(false);
-        return r;
-    };
-    s->fadeL = edge(s->fadeLStop, s->fadeLClear, true);
-    s->fadeR = edge(s->fadeRStop, s->fadeRClear, false);
+    s->fadeL = FadeEdge(s->fadeLStop, s->fadeLClear, true);
+    s->fadeR = FadeEdge(s->fadeRStop, s->fadeRClear, false);
     SetScrollEdge(*s, cTileOff);
     s->box.Children().Append(s->fadeL);
     s->box.Children().Append(s->fadeR);
@@ -3978,7 +4532,7 @@ static TileUi MakeTile(const wchar_t* glyph, const wchar_t* title, std::function
     t.subS = MakeScroller(12, 400, cSubOff);
     t.title = t.titleS->text;
     t.sub = t.subS->text;
-    Say(t.title, title);
+    if (title) Say(t.title, title);
     txt.Children().Append(t.titleS->box);
     txt.Children().Append(t.subS->box);
     Controls::Grid::SetColumn(t.icon, 0);
@@ -3999,20 +4553,25 @@ static void WireTile(TileUi& t) {
     });
 }
 
-static void SetTile(TileUi& t, bool on, bool enabled, const std::wstring& sub) {
-    if (t.on != on) AnimateColor(t.bg, on ? cTileOn : cTileOff);
-    SetScrollEdge(*t.titleS, on ? cTileOn : cTileOff, t.on != on);
-    SetScrollEdge(*t.subS, on ? cTileOn : cTileOff, t.on != on);
-    t.on = on;
+static void PaintTile(TileUi& t, Color bg, Color ink, Color inkSub, bool enabled, const std::wstring& sub) {
+    const bool turn = t.painted.R != bg.R || t.painted.G != bg.G || t.painted.B != bg.B;
+    if (turn) AnimateColor(t.bg, bg);
+    t.painted = bg;
+    SetScrollEdge(*t.titleS, bg, turn);
+    SetScrollEdge(*t.subS, bg, turn);
     t.enabled = enabled;
-    t.title.Foreground(Brush(on ? cTextOn : cTextOff));
-    t.icon.Foreground(Brush(on ? cTextOn : cTextOff));
-    if (t.iconPath) t.iconPath.Stroke(Brush(on ? cTextOn : cTextOff));
-    t.sub.Foreground(Brush(on ? Alpha(cTextOn, 0.8) : cSubOff));
+    t.title.Foreground(Brush(ink));
+    t.icon.Foreground(Brush(ink));
+    if (t.iconPath) t.iconPath.Stroke(Brush(ink));
+    t.sub.Foreground(Brush(inkSub));
     t.sub.Text(sub);
     RefreshScroll(*t.subS);
     RefreshScroll(*t.titleS);
     t.tile.Opacity(enabled ? 1.0 : 0.38);
+}
+static void SetTile(TileUi& t, bool on, bool enabled, const std::wstring& sub) {
+    t.on = on;
+    PaintTile(t, on ? cTileOn : cTileOff, on ? cTextOn : cTextOff, on ? Alpha(cTextOn, 0.8) : cSubOff, enabled, sub);
 }
 
 // the text pulses, or the icon on a tile too small for text
@@ -4023,20 +4582,20 @@ static void SetTilePulse(TileUi& t, bool on) {
         t.pulse = nullptr;
         t.txt.Opacity(1);
         t.icon.Opacity(1);
+        if (t.pic) t.pic.Opacity(1);
         return;
     }
     if (AnimScale() == 0) return;
     if (t.txt.Visibility() == Visibility::Visible) t.pulse = MakePulse(t.txt);
+    else if (t.pic && t.pic.Visibility() == Visibility::Visible) t.pulse = MakePulse(t.pic);
     else t.pulse = MakePulse(t.icon);
     t.pulse.Begin();
 }
 
-static void SetArrow(Controls::Border b, bool enabled) {
-    b.Opacity(enabled ? 1.0 : 0.25);
-    b.IsHitTestVisible(enabled);
-}
+static void RefreshScripts();
 
-static const char* ProfileKey(int p) { return p == 0 ? "silent" : p == 2 ? "turbo" : "balanced"; }
+// between two of one colour the stripes would be invisible: a darker shade then stands for the old one
+static Color StripeFrom(Color from, Color to) { return from == to ? Mix(from, cInk, 0.16) : from; }
 
 static void RefreshMenu() {
     if (!g_menu || !g_w) return;
@@ -4044,62 +4603,48 @@ static void RefreshMenu() {
     auto& w = *g_w;
     bool live = g_connected;
 
-    // GPU: arrows step Eco <-> Hybrid <-> Ultimate. Nothing is greyed out for the current mode: what
-    // can't switch live (anything to or from Ultimate) goes through the reboot flow, or to G-Helper's window where
-    // queueing is off. Laptops without Eco or a MUX have no such steps.
-    //   title: the queued mode if any (Optimized when that's what is queued), else the running mode
+    // Both pills: a step already shows the switch it leads to ("Switching…", in stripes), so nothing on the pill changes
+    // when it is applied a moment later; only the landing does, or a step back.
+    // GPU
+    //   title: what the arrows have picked, else the queued mode if any (Optimized when that's what is queued), else the running mode
     //   subtitle: "After reboot" / "Optimized" (running under Optimized) / "GPU mode"
     std::wstring shown = w.pending.empty() ? w.mode : w.pending;
-    std::string prev, next;
-    if (!g_dev.dgpu) {}
-    else if (w.mode == L"eco") next = "gpu standard";
-    else if (w.mode == L"hybrid") {
-        if (w.pending == L"ultimate") prev = "mux cancel";
-        else if (w.pending == L"eco") next = "gpu standard";   // Eco-after-boot still on its way
-        else {
-            if (g_dev.eco) prev = "gpu eco";
-            if (g_dev.mux) next = g_dev.queue ? "mux ultimate" : "open";           // under Optimized this ends Optimized, as a manual pick does
-        }
-    } else if (!g_dev.queue) prev = "open";
-    else {   // booted Ultimate: Hybrid / Optimized / Eco are all "after reboot"
-        if (w.pending.empty()) prev = "mux hybrid";
-        else if (w.pending == L"hybrid") { prev = "mux eco"; next = "mux cancel"; }   // Hybrid or Optimized queued
-        else if (w.pending == L"eco") next = "mux hybrid";
-    }
     bool switching = !w.switching.empty();
     if (switching) shown = w.switching;      // the target, pulsing, until the switch lands (then the widget plays it)
-    if (!live || switching) prev.clear(), next.clear();
-    m.gpu.prevCmd = prev;
-    m.gpu.nextCmd = next;
+    const auto stops = GpuStops();
+    SetStops(m.gpu, stops, shown, live && !switching);
+    const bool picked = !m.gpu.pick.empty() && m.gpu.pick != shown;
+    if (picked) shown = m.gpu.pick;
     const std::wstring dash = L"\u2013";       // for what can't be read; the actions bar says so
-    SetPillText(true, w.issues.find(L"hardware") != std::wstring::npos ? dash : switching ? ModeName(shown) : w.optPending ? std::wstring(Tr(L"Optimized")) : ModeName(shown),
-                switching ? (!w.pending.empty() && w.switching == w.mode ? Tr(L"Cancelling\u2026") : Tr(L"Switching\u2026")) : !w.pending.empty() ? Tr(L"After reboot") : w.autoOpt ? Tr(L"Optimized") : Tr(L"GPU mode"),
+    // on its way: a live switch until it has landed, and what needs a restart until it is queued, or no longer is
+    const bool going = switching || picked;
+    SetPillText(true, w.issues.find(L"hardware") != std::wstring::npos ? dash : switching || picked ? ModeName(shown) : w.optPending ? std::wstring(Tr(L"Optimized")) : ModeName(shown),
+                going ? (!w.pending.empty() && shown == w.mode ? Tr(L"Cancelling\u2026") : Tr(L"Switching\u2026")) :
+                !w.pending.empty() ? Tr(L"After reboot") : w.autoOpt ? Tr(L"Optimized") : Tr(L"GPU mode"),
                 ModeIndex(shown));
-    // Optimized's own switches (Eco <-> Hybrid, either way) get two-colour stripes that widen into the
-    // new mode when it lands; a manual switch pulses its title instead. A queued Optimized keeps its
-    // Hybrid-yellow / white stripes.
-    bool autoSwitch = switching && w.autoOpt;
-    SetTitlePulse(m.gpu, switching && !autoSwitch);
-    AnimateColor(m.gpu.bg, ModeColor(shown));
-    if (w.optPending) ShowStripes(m.gpu, L"opt", cHybrid, cEco);
-    else if (autoSwitch) ShowStripes(m.gpu, w.switching, ModeColor(w.mode), ModeColor(w.switching));
-    else EndStripes(m.gpu, m.gpu.stripeKey == w.mode);
-    SetArrow(m.gpu.prev, !prev.empty());
-    SetArrow(m.gpu.next, !next.empty());
+    // A live switch gets stripes of the old and new mode's colours. A queued Optimized keeps its Hybrid-yellow / white ones.
+    if (going) ShowStripes(m.gpu, StripeFrom(ModeColor(w.pending.empty() ? w.mode : w.pending), ModeColor(shown)), ModeColor(shown));
+    else if (w.optPending && !picked) ShowStripes(m.gpu, cHybrid, cEco);
+    else EndStripes(m.gpu, ModeColor(shown));
+    AnimateColor(m.gpu.bg, ModeColor(shown));        // after the stripes, which start from what it is now
+    SetPillPulse(m.gpu, going);
+    for (auto& s : {m.gpu.name, m.gpu.small}) SetScrollEdge(*s, ModeColor(shown), true);
 
-    // profile: Silent <-> Balanced <-> Turbo
-    m.prof.prevCmd = (live && w.profile > 0) ? std::string("profile ") + ProfileKey(w.profile - 1) : "";
-    m.prof.nextCmd = (live && w.profile < 2) ? std::string("profile ") + ProfileKey(w.profile + 1) : "";
-    bool profSwitching = w.profSwitching >= 0;
-    int profShown = profSwitching ? w.profSwitching : w.profile;
-    if (profSwitching) m.prof.prevCmd.clear(), m.prof.nextCmd.clear();
-    SetPillText(false, w.settingsLost && !profSwitching ? dash : ProfileName(profShown), profSwitching ? Tr(L"Switching\u2026") : Tr(L"Power profile"), profShown);
+    // profile: another can be picked while one is still being applied; it takes over
+    int profShown = w.profSwitching >= 0 ? w.profSwitching : w.profId;
+    const auto profStops = ProfileStops();
+    SetStops(m.prof, profStops, std::to_wstring(profShown), live);
+    const bool profPicked = !m.prof.pick.empty() && m.prof.pick != std::to_wstring(profShown);
+    if (profPicked) profShown = _wtoi(m.prof.pick.c_str());
+    const bool profSwitching = w.profSwitching >= 0 || profPicked;
+    int place = 0;                             // for which way the text slides
+    while (place < (int)profStops.size() && profStops[place].key != std::to_wstring(profShown)) place++;
+    SetPillText(false, w.settingsLost && !profSwitching ? dash : ProfileName(profShown), profSwitching ? Tr(L"Switching\u2026") : Tr(L"Profile"), place);
+    SetPillPulse(m.prof, profSwitching);
+    for (auto& s : {m.prof.name, m.prof.small}) SetScrollEdge(*s, ProfileColor(profShown), true);
+    if (profSwitching) ShowStripes(m.prof, StripeFrom(ProfileColor(w.profId), ProfileColor(profShown)), ProfileColor(profShown));
+    else EndStripes(m.prof, ProfileColor(profShown));
     AnimateColor(m.prof.bg, ProfileColor(profShown));
-    // stripes in the old and new profile colours; the new one widens to fill when the profile lands
-    if (profSwitching) ShowStripes(m.prof, std::to_wstring(profShown), ProfileColor(w.profile), ProfileColor(profShown));
-    else EndStripes(m.prof, m.prof.stripeKey == std::to_wstring(w.profile));
-    SetArrow(m.prof.prev, !m.prof.prevCmd.empty());
-    SetArrow(m.prof.next, !m.prof.nextCmd.empty());
 
     SetTile(m.kb, w.kbSync, live, w.kbSync ? Tr(L"On") : Tr(L"Off"));
     SetTile(m.flash, w.kbSync && w.dgpuKbd, live && w.kbSync, !w.kbSync ? Tr(L"Needs keyboard sync") : w.dgpuKbd ? Tr(L"On") : Tr(L"Off"));
@@ -4110,6 +4655,7 @@ static void RefreshMenu() {
     SetTile(m.fn, w.fnLock == 1 && !w.settingsLost, live && w.fnLock >= 0, w.fnBusy ? (w.fnLock == 1 ? Tr(L"Turning off\u2026") : Tr(L"Turning on\u2026")) : w.settingsLost ? dash.c_str() : w.fnLock == 1 ? Tr(L"On") : Tr(L"Off"));
     SetTilePulse(m.fn, live && w.fnBusy);
     m.fn.icon.Text(w.fnLock == 1 ? L"\xE72E" : L"\xE785");                // closed | open padlock
+    RefreshScripts();
     RefreshBattery();
     RefreshAction();
 }
@@ -4484,11 +5030,21 @@ static void PlaceInk(BarPill* p) {
     p->inkSurface.SourceSize({(float)w, (float)h});
     p->inkSprite.Size({(float)w, (float)h});
     p->inkSprite.Offset({o.X, o.Y, 0});
+    for (int i : {0, 1}) {
+        auto& box = p->line[i]->box;
+        wf::Point at{0, 0};
+        try { at = box.TransformToVisual(p->layers).TransformPoint(wf::Point{0, 0}); } catch (...) {}
+        const Thickness m{at.X, at.Y, 0, 0};
+        for (auto& c : {p->edge[i], p->fillEdge[i], p->tintClip[i]}) if (c.Margin() != m) c.Margin(m);
+        Media::RectangleGeometry g;
+        g.Rect(wf::Rect{0, -2, (float)box.ActualWidth(), (float)box.ActualHeight() + 4});
+        p->tintClip[i].Clip(g);
+    }
     for (auto* t : {&p->tailTint, &p->drainTint}) {
         if (!t->sprite) continue;
         float tw = (float)t->box.ActualWidth(), th = (float)t->box.ActualHeight();
-        wf::Point q{0, 0};
-        try { q = t->box.TransformToVisual(p->layers).TransformPoint(wf::Point{0, 0}); } catch (...) {}
+        wf::Point q{0, 0};                            // in its line, wherever that has scrolled to
+        try { q = t->box.TransformToVisual(p->line[t == &p->tailTint ? 0 : 1]->what).TransformPoint(wf::Point{0, 0}); } catch (...) {}
         t->surface.SourceSize({tw, th});
         t->sprite.Size({tw, th});
         t->sprite.Offset({q.X, q.Y, 0});
@@ -4530,6 +5086,7 @@ static void SetBarColor(BarPill& p, Color c) {
     AnimateColor(p.fillBrush, c);
     AnimateColor(p.lightStrong, c);
     AnimateColor(p.lightSub, Mix(c, cTileOff, 0.2));
+    for (auto& s : p.line) SetFillEdge(*s, c, true);
 }
 
 // the icon: a font glyph, or the battery drawing (mode 0 normal, 1 charging, 2 off)
@@ -4682,7 +5239,7 @@ static void SetupInk(BarPill* p) {
     for (auto& s : p->seg) s->tb.Foreground(p->lightSub);
     for (auto& d : p->dot) d.Foreground(p->lightSub);
     // red tints
-    auto all = c.CreateContainerVisual();
+    Comp::ContainerVisual all[2]{c.CreateContainerVisual(), c.CreateContainerVisual()};
     p->tailTint.box = p->tailBox;
     p->drainTint.box = p->segBox[1];
     for (auto* t : {&p->tailTint, &p->drainTint}) {
@@ -4696,7 +5253,7 @@ static void SetupInk(BarPill* p) {
         t->sprite = c.CreateSpriteVisual();
         t->sprite.Brush(tm);
         t->sprite.Opacity(0);
-        all.Children().InsertAtTop(t->sprite);
+        all[t == &p->tailTint ? 0 : 1].Children().InsertAtTop(t->sprite);
         t->box.SizeChanged([p](auto&&, auto&&) { PlaceInk(p); });
     }
     {
@@ -4709,14 +5266,14 @@ static void SetupInk(BarPill* p) {
         p->glint = c.CreateSpriteVisual();
         p->glint.Brush(gm);
         p->glint.Opacity(0);
-        all.Children().InsertAtTop(p->glint);
+        all[0].Children().InsertAtTop(p->glint);
         p->plugBand = LightBand(c, 150, 0.38);
         p->plug = c.CreateSpriteVisual();
         p->plug.Brush(p->plugBand);
         p->plug.Opacity(0);
         ElementCompositionPreview::SetElementChildVisual(p->plugHost, p->plug);
     }
-    ElementCompositionPreview::SetElementChildVisual(p->tintHost, all);
+    for (int i : {0, 1}) ElementCompositionPreview::SetElementChildVisual(p->tintAt[i], all[i]);
     p->titleRow.SizeChanged([p](auto&&, auto&&) { PlaceInk(p); });
     p->row.SizeChanged([p](auto&&, auto&&) { PlaceInk(p); });
     p->layers.SizeChanged([p](auto&&, auto&&) { PlaceInk(p); });
@@ -4949,6 +5506,7 @@ static BarPill MakeBarPill(const wchar_t* glyph, Color fillColor) {
         content.Children().Append(p.plugHost);
         p.inkHost = Controls::Grid();
         content.Children().Append(p.inkHost);
+        for (auto& e : p.fillEdge) { e = Controls::Canvas(); content.Children().Append(e); }
         p.fill.Child(content);
     }
     {
@@ -4985,7 +5543,7 @@ static BarPill MakeBarPill(const wchar_t* glyph, Color fillColor) {
 
     p.row = Controls::Grid();                           // icon | title over details
     auto& row = p.row;
-    row.Margin(Thickness{16, 0, 16, 0});
+    row.Margin(Thickness{16, 0, 12, 0});               // as a tile's
     row.VerticalAlignment(VerticalAlignment::Center);
     for (auto w : {GridLengthHelper::Auto(), GridLengthHelper::FromValueAndType(1, GridUnitType::Star)}) {
         Controls::ColumnDefinition cd;
@@ -5032,7 +5590,6 @@ static BarPill MakeBarPill(const wchar_t* glyph, Color fillColor) {
     p.tailBox = Controls::Border();
     p.tailBox.Child(p.tail->tb);
     p.tailWrap.Children().Append(p.tailBox);
-    txt.Children().Append(p.titleRow);
     p.details = Controls::StackPanel();
     p.details.Orientation(Controls::Orientation::Horizontal);
     for (int i = 0; i < 3; i++) {
@@ -5050,19 +5607,52 @@ static BarPill MakeBarPill(const wchar_t* glyph, Color fillColor) {
             p.details.Children().Append(p.dot[i]);
         }
     }
-    txt.Children().Append(p.details);
+    p.line[0] = MakeScroller(14, 600, cInk, p.titleRow);
+    p.line[0]->full = 14;
+    p.line[0]->size = [a = p.title->tb, b = p.tailDot, c = p.tail->tb](double v) { for (auto& t : {a, b, c}) t.FontSize(v); };
+    p.line[1] = MakeScroller(12, 400, cInk, p.details);
+    p.line[1]->full = 12;
+    p.line[1]->size = [a = p.seg[0]->tb, b = p.dot[0], c = p.seg[1]->tb, d = p.dot[1], e = p.seg[2]->tb](double v) { for (auto& t : {a, b, c, d, e}) t.FontSize(v); };
+    p.tintHost = Controls::Grid();
+    for (int i : {0, 1}) {
+        auto& s = *p.line[i];
+        txt.Children().Append(s.box);
+        s.box.IsHitTestVisible(true);                  // its pieces are pointed at
+        s.box.Children().Clear();
+        s.box.Children().Append(s.what);
+        p.edge[i] = Controls::Canvas();
+        p.edge[i].Children().Append(s.fadeL);
+        p.edge[i].Children().Append(s.fadeR);
+        s.fillL = FadeEdge(s.fillLStop, s.fillLClear, true);
+        s.fillR = FadeEdge(s.fillRStop, s.fillRClear, false);
+        SetFillEdge(s, fillColor, false);
+        p.fillEdge[i].Children().Append(s.fillL);
+        p.fillEdge[i].Children().Append(s.fillR);
+        s.along = Media::TranslateTransform();
+        p.tintAt[i] = Controls::Grid();
+        p.tintAt[i].RenderTransform(s.along);
+        p.tintClip[i] = Controls::Canvas();
+        p.tintClip[i].Children().Append(p.tintAt[i]);
+        p.tintHost.Children().Append(p.tintClip[i]);
+        for (auto& e : {p.edge[i], p.fillEdge[i], p.tintClip[i]}) {
+            e.HorizontalAlignment(HorizontalAlignment::Left);
+            e.VerticalAlignment(VerticalAlignment::Top);
+            e.IsHitTestVisible(false);
+        }
+        std::weak_ptr<Scroller> weak = p.line[i];
+        s.what.SizeChanged([weak](auto&&, auto&&) { if (auto sp = weak.lock()) RefreshScroll(*sp); });
+    }
     Controls::Grid::SetColumn(p.icon, 0);
-    auto snug = Snug(txt);
-    Controls::Grid::SetColumn(snug, 1);
+    Controls::Grid::SetColumn(txt, 1);
     row.Children().Append(p.icon);
     row.Children().Append(p.bat.root);
-    row.Children().Append(snug);
+    row.Children().Append(txt);
     // the light text sits in a full-size wrapper whose clip starts at the fill edge (see SetupInk)
     p.rowWrap = Controls::Grid();
     p.rowWrap.IsHitTestVisible(true);
     p.rowWrap.Children().Append(row);
+    for (auto& e : p.edge) p.rowWrap.Children().Append(e);
     layers.Children().Append(p.rowWrap);
-    p.tintHost = Controls::Grid();
     p.tintHost.IsHitTestVisible(false);
     layers.Children().Append(p.tintHost);
     p.layers = layers;
@@ -5290,6 +5880,17 @@ static void RefreshBattery() {
     double h = health < 0 ? 0 : std::clamp(health, 0.0, 100.0);
     SetConfirmShown(m.batConfirm);
     SetBarPulse(m.health, busyLimit >= 0);
+    // "Release to set", for as long as it is held
+    if (const bool held = m.batDragging && busyLimit < 0 && !m.batConfirm && AnimScale() > 0; held != (bool)m.health.holdPulse) {
+        if (held) {
+            m.health.holdPulse = MakePulse(m.health.segBox[1]);
+            m.health.holdPulse.Begin();
+        } else {
+            m.health.holdPulse.Stop();
+            m.health.holdPulse = nullptr;
+            m.health.segBox[1].Opacity(1);
+        }
+    }
     if (slider) {
         int v = busyLimit >= 0 ? busyLimit : m.batSliderVal;
         SetBarFill(m.health, v, true);              // slides between 80 and 100 while dragging too
@@ -5397,8 +5998,10 @@ static Controls::Border ConfirmButton(const wchar_t* text, std::function<void()>
     b.CornerRadius(CornerRadius{18, 18, 18, 18});
     b.Padding(Thickness{14, 0, 14, 0});
     auto bg = Brush(Alpha(cTextOn, 0.12));
+    g_menu->onSoft.push_back(bg);
     b.Background(bg);
     auto t = MenuText(13, 600, cTextOn);
+    t.Foreground(g_menu->onInk);
     Say(t, text);
     t.VerticalAlignment(VerticalAlignment::Center);
     b.Child(t);
@@ -5432,8 +6035,8 @@ static void RefreshUpdates() {
     auto& p = g_menu->upd;
     const JVal& u = g_w->updates;
     const bool small = p.compact;
-    int apps = (int)u[L"apps"].num(0), sys = (int)u[L"system"].num(0), held = (int)u[L"held"].num(0);
-    int done = (int)u[L"done"].num(0), total = (int)u[L"total"].num(0), failed = (int)u[L"failed"].num(0);
+    int apps = (int)u[L"apps"].num(0), sys = (int)u[L"system"].num(0);
+    int done = (int)u[L"done"].num(0), total = (int)u[L"total"].num(0), failed = (int)u[L"failed"].num(0), yours = (int)u[L"yours"].num(0);
     std::wstring phase = u[L"phase"].str(), step = u[L"step"].str(), at = u[L"checked"].str();
     bool run = phase == L"run", approve = run && step == L"approve", check = phase == L"check" && u[L"asked"].boolean();
     // a new version of the widget itself: ready | compile | approve | apply | failed
@@ -5448,8 +6051,8 @@ static void RefreshUpdates() {
         title = wphase == L"download" ? Tr(L"Downloading") : wphase == L"compile" ? Tr(L"Compiling") : wphase == L"apply" ? Tr(L"Updating") : small ? Tr(L"Approve") : Tr(L"Approve in Windows");
         a = small ? wver : L"Orbit " + wver;
     } else if (run) {
-        // the bar covers the whole job; an app being installed counts for half
-        fill = total > 0 ? 100.0 * (done + (step == L"download" ? 0.0 : 0.5)) / total : 0;
+        // the bar covers the whole job; how far the current app is comes from the helper (up to build 20: half once it installs)
+        fill = total > 0 ? 100.0 * (done + std::clamp(u[L"part"].num(step == L"download" ? 0.0 : 0.5), 0.0, 1.0)) / total : 0;
         std::wstring of = std::to_wstring(std::min(done + 1, total)) + L"/" + std::to_wstring(total);
         // the time left stands where the count was; hovering it shows the count. "--" when it can't be relied on
         int left = (int)u[L"left"].num(-1), mins = left / 60;
@@ -5476,6 +6079,11 @@ static void RefreshUpdates() {
         icon = L"\xE783";
         title = small ? (g_lang ? TrN(L"1 failure", L"{0} failures", failed) : TrF(L"{0} failed", failed)) : TrN(L"1 update failed", L"{0} updates failed", failed);
         a = Tr(L"Show log");
+    } else if (yours > 0 && apps == 0 && !own) {           // winget can't: shown once what it can is done
+        title = small ? Tr(L"Needs you") : TrN(L"1 app needs you", L"{0} apps need you", yours);
+        a = small ? TrF(L"Apps {0}", yours) : Tr(L"Update yourself");
+        b = g_menu->action.install && !small ? Tr(L"opens its page") : sys > 0 ? (small ? L"Win " : L"Windows ") + std::to_wstring(sys)
+          : small || at.empty() ? L"" : TrF(L"Checked {0}", at);
     } else if (all > 0) {
         title = small && g_lang ? TrN(L"1 new", L"{0} new", all) : TrN(L"1 update", L"{0} updates", all);
         if (apps > 0) a = TrF(L"Apps {0}", apps);
@@ -5491,8 +6099,7 @@ static void RefreshUpdates() {
         bool cant = u[L"cant"].boolean(false);
         icon = cant || at.empty() ? L"\xE896" : L"\xE930";     // a tick in a circle
         title = cant || at.empty() ? Tr(L"Updates") : Tr(L"Up to date");
-        a = cant ? std::wstring(Tr(L"Can\u2019t check")) : held > 0 ? TrF(L"{0} held back", held) : at.empty() ? std::wstring(Tr(L"Not checked yet")) : TrF(L"Checked {0}", at);
-        if (held > 0 && !small && !cant) b = TrF(L"Checked {0}", at);
+        a = cant ? std::wstring(Tr(L"Can\u2019t check")) : at.empty() ? std::wstring(Tr(L"Not checked yet")) : TrF(L"Checked {0}", at);
     }
     SetBarIcon(p, icon);
     SetBarColor(p, cBalanced);
@@ -5528,6 +6135,7 @@ static void UpdatesTapped() {
     if (phase == L"failed") { open("updates log"); return; }
     if (apps > 0) AskInstall(apps);                    // the actions bar asks: install them?
     else if (own) AskWidget();
+    else if (u[L"yours"].num(0) > 0) AskInstall(-1);   // or: open the page of the first one winget can't do?
     else if (sys > 0) open("updates system");
     else SendCommand("updates check");
 }
@@ -5535,6 +6143,9 @@ static void UpdatesTapped() {
 static void BuildUpdatesPill(MenuUi& m) {
     m.upd = MakeBarPill(L"\xE896", cBalanced);
     SetupInk(&m.upd);
+    // as a tile's small line: there's no reading in it that should stand out
+    for (auto& s : m.upd.seg) s->tb.FontWeight(winrt::Windows::UI::Text::FontWeight{400});
+    for (auto& d : m.upd.dot) d.FontWeight(winrt::Windows::UI::Text::FontWeight{400});
     HoverDetail(&m.upd, 0);
     HoverDetail(&m.upd, 1);
     // press and release judged by the pill, as on the health bar: Tapped doesn't arrive over its text layers
@@ -5575,6 +6186,7 @@ static void BuildBatteryPills(MenuUi& m) {
     m.onceBtn = onceBtn;
     m.permBtn = permBtn;
     m.batConfirmText = MenuText(14, 600, cTextOn);
+    m.batConfirmText.Foreground(m.onInk);
     Say(m.batConfirmText, L"Confirm?");
     m.batConfirmText.HorizontalAlignment(HorizontalAlignment::Center);
     m.batConfirmText.VerticalAlignment(VerticalAlignment::Center);
@@ -5656,7 +6268,7 @@ static void BuildBatteryPills(MenuUi& m) {
 
 static constexpr double kCardW = 344, kCardPad = 12, kPadGap = 12, kStageEm = 14;   // em: room for the edit circle
 static constexpr double kPadTop = 12 + 22;                                          // the pad's caption
-static constexpr double kStageH = kStageEm + 2 * kCardPad + 584 + 40;               // tallest: every item 4 cells + the action bar
+static constexpr double kStageH = kStageEm + 2 * kCardPad + kMostCardH + 40;        // the most items there may be + the action bar
 static constexpr double kStageW = kStageEm + kCardW + kPadGap + kCardW + kStageEm;     // the gear, on the other side
 
 static double ActionSpace(MenuUi& m) { return 40 * m.action.e.value; }
@@ -5665,7 +6277,32 @@ static double CardH(MenuUi& m) { return 2 * kCardPad + m.shownH.value + ActionSp
 // the top of a card `h` tall
 static double TopOf(MenuUi& m, double h) { return m.edge == kTop ? std::min(kStageEm, kStageH - h) : kStageH - h; }
 static double CardTop(MenuUi& m) { return TopOf(m, CardH(m)); }
-static double PadTopY(MenuUi& m) { return TopOf(m, m.padHt.value); }
+// Never more than half as tall as the screen: a taller card is drawn smaller, down to 50 %, from the corner where its foot meets
+// the pad's side. The pad and the settings keep their size and are as tall as the card is drawn, or taller. Everything on the card
+// is placed as if it had its full size; ToCard turns a point of the stage into that, Drawn a place on the card into one of the stage.
+static double FitTo(MenuUi& m, double h) { return m.screenH > 0 ? std::clamp(m.screenH / 2 / h, 0.5, 1.0) : 1; }
+static double FitX(MenuUi& m) { return m.padX < m.cardX ? m.cardX : m.cardX + kCardW; }
+static double FitY(MenuUi& m) { return m.edge == kTop ? kStageEm : kStageH; }
+static wf::Point ToCard(MenuUi& m, wf::Point p) {
+    const double f = m.fit.value, x = FitX(m), y = FitY(m);
+    return {(float)(x + (p.X - x) / f), (float)(y + (p.Y - y) / f)};
+}
+static double DrawnX(MenuUi& m, double x) { return FitX(m) + (x - FitX(m)) * m.fit.value; }
+static double DrawnY(MenuUi& m, double y) { return FitY(m) + (y - FitY(m)) * m.fit.value; }
+// The pad is as tall as the card is drawn, and at least so tall that two whole rows stand above the form of "Add your own". The
+// hidden items scroll above what is at its foot, the pill or the form; a form that needs more (icons, a script) makes the pad
+// taller, not the rows fewer.
+static constexpr double kPadRest = kPadTop + 2 * 64 + 8 + 8 + kCardPad, kFormPad = 10, kFormBase = 2 * kFormPad + 220, kPadLeast = 320;
+static double PadBase(MenuUi& m) { return std::max(m.padHt.to, m.padHt.value); }
+static double PadFor(MenuUi& m, double base, double form) { return m.add.shown && form > 32 ? std::max(base, kPadRest + form) : base; }
+static double PadH(MenuUi& m) { return PadFor(m, m.padHt.value, m.add.h.value); }
+static double PadView(MenuUi& m, double pad, double form) { return pad - kPadTop - kCardPad - (m.add.shown ? form + 8 : 0); }     // what is left for the items
+// the tallest the form may be
+static double FormRoom(MenuUi& m) {
+    const double most = kStageH - kStageEm, cap = m.screenH > 0 ? std::min(most, m.screenH * 0.8) : most;
+    return std::max({cap, kPadRest + kFormBase, PadBase(m)}) - kPadRest;
+}
+static double PadTopY(MenuUi& m) { return TopOf(m, PadH(m)); }
 static double ItemsBottom(MenuUi& m) { return CardTop(m) + kCardPad + m.shownH.value; }
 // a row's turn when the menu opens: the one nearest the taskbar first
 static int RowTurn(MenuUi& m, int row) { return m.edge == kTop ? row : std::max(0, m.rowCount - 1 - row); }
@@ -5731,6 +6368,7 @@ static void ApplySlotWidth(MenuSlot& s) {
     bool iconOnly = w < 100, compact = w < 250;
     s.entryText.Visibility(iconOnly ? Visibility::Collapsed : Visibility::Visible);
     s.entryIcon.Margin(iconOnly ? Thickness{(w - 18) / 2, 0, 0, 0} : Thickness{16, 0, 12, 0});
+    if (s.entryPic) s.entryPic.Margin(iconOnly ? Thickness{(w - 20) / 2, 0, 0, 0} : Thickness{15, 0, 11, 0});
     if (s.bar) SetBarWidth(*s.bar, w);
     if (s.tile) {
         s.tile->txt.Visibility(iconOnly ? Visibility::Collapsed : Visibility::Visible);
@@ -5743,38 +6381,82 @@ static void ApplySlotWidth(MenuSlot& s) {
         SizeRoundButton(s.pill->next, compact ? 28 : 40);
         s.pill->inner.Padding(compact ? Thickness{6, 0, 6, 0} : Thickness{12, 0, 12, 0});
         s.pill->compact = compact;
-        PillText(*s.pill, s.pill->title.Text().c_str(), s.pill->sub.Text().c_str());
+        const std::wstring title{s.pill->title.Text()}, sub{s.pill->sub.Text()};
+        PillText(*s.pill, &title, &sub);
     }
     if (s.bar) {
         s.bar->compact = compact;
-        s.bar->row.Margin(compact ? Thickness{14, 0, 8, 0} : Thickness{16, 0, 16, 0});
         if (s.key == L"upd") RefreshUpdates();
         else RefreshBattery();
     }
 }
 
+static double AddHeight(MenuUi& m);
+static double LookH();
+static bool FormOpen() { return g_add.open && g_add.phase != L"approve" && g_add.phase != L"done"; }
+static void PlaceAdd(MenuUi& m, double padTop, double padH);
+static void RefreshAdd(bool animate);
 static void PlaceSettings(MenuUi& m);
 static void RefreshSettings();
 static void SetSettings(bool on);
 static void PlaceSlots(MenuUi& m) {
-    double base = ItemsBottom(m), cardH = CardH(m), cardTop = CardTop(m), padTop = PadTopY(m);
+    double base = ItemsBottom(m), cardH = CardH(m), cardTop = CardTop(m), padTop = PadTopY(m), padH = PadH(m);
+    m.cardFit.CenterX(FitX(m));
+    m.cardFit.CenterY(FitY(m));
+    m.cardFit.ScaleX(m.fit.value);
+    m.cardFit.ScaleY(m.fit.value);
     Controls::Canvas::SetTop(m.card, cardTop);
     m.card.Height(cardH);
     Controls::Canvas::SetTop(m.editBtn, cardTop - 10);
     Controls::Canvas::SetTop(m.pad, padTop);
-    m.pad.Height(m.padHt.value);
+    m.pad.Height(padH);
+    PlaceAdd(m, padTop, padH);
+    // the hidden items, in what the pill or the form leaves them
+    const double box = m.add.shown ? m.add.h.value : 0, view = PadView(m, padH, box), most = std::max(0.0, m.spareH - view);
+    const bool drags = !m.dragKey.empty();
     Controls::Canvas::SetTop(m.padCaption, padTop + 14);
-    Controls::Canvas::SetTop(m.padPlus, padTop + m.padHt.value / 2 - 15);
+    m.padCaption.Opacity(0.8 * std::clamp((view + 4) / 24, 0.0, 1.0));
+    Controls::Canvas::SetTop(m.padPlus, padTop + kPadTop + view / 2 - 15);
+    m.padPlus.Opacity((drags ? 0.8 : 0.45) * std::clamp((view - 40) / 30, 0.0, 1.0));
+    // the size tabs stand out a little; scrolled, the caption stays clear. On behind the form: cut off before it, a dark edge stood round it
+    const double over = std::max(0.0, 7 - m.padScroll);
+    m.padClip.Rect(drags ? wf::Rect{-2000, -2000, 6000, 6000}
+                         : wf::Rect{(float)PadLeft(m), (float)(padTop + kPadTop - over), (float)kCardW, (float)std::max(0.0, view + over + 8 + (m.add.shown ? std::min(22.0, box / 2) : 0))});
+    const bool bar = most > 0.5 && view > 30;
+    m.padBar.Visibility(bar ? Visibility::Visible : Visibility::Collapsed);
+    if (bar) {
+        const double h = std::max(16.0, view * view / m.spareH);
+        m.padBar.Height(h);
+        Controls::Canvas::SetTop(m.padBar, padTop + kPadTop + std::clamp(m.padScroll / most, 0.0, 1.0) * (view - h));
+    }
     for (auto& s : m.slots) {
+        if (s->going) {                                // into the trash can
+            const double left = std::clamp(1 + s->lift.value / 20, 0.0, 1.0);
+            for (auto& sd : s->side) sd.box.Opacity(left);
+            if (!s->lift.active) {
+                s->going = false;
+                s->lift.Jump(0);
+                for (auto& sd : s->side) { sd.box.Visibility(Visibility::Collapsed); sd.box.Opacity(1); }
+            }
+        }
         for (int i = 0; i < 2; i++) {
             auto& sd = s->side[i];
             double k = 1 + 0.04 * s->lift.value;
             sd.xf.ScaleX(k);
             sd.xf.ScaleY(k);
             double x, y;
-            if (m.dragKey == s->key) { x = m.dragX - m.dragOffX; y = m.dragY - m.dragOffY; }
+            if (m.dragKey == s->key) {
+                const auto p = i == 0 ? ToCard(m, {(float)m.dragX, (float)m.dragY}) : wf::Point{(float)m.dragX, (float)m.dragY};
+                x = p.X - m.dragOffX;
+                y = p.Y - m.dragOffY;
+            }
             else if (i == 0) { x = m.cardX + kCardPad + sd.x.value; y = base - sd.y.value; }
-            else { x = PadLeft(m) + kCardPad + sd.x.value; y = padTop + kPadTop + sd.y.value; }
+            else {
+                x = PadLeft(m) + kCardPad + sd.x.value;
+                y = padTop + kPadTop + sd.y.value - m.padScroll;
+                // while one is dragged nothing is cut off: those scrolled out of sight are left out instead
+                if (!s->going) sd.box.Opacity(!drags || (sd.y.value - m.padScroll >= -8 && sd.y.value + KeyH(s->key) - m.padScroll <= view + 12) ? 1 : 0);
+            }
             Controls::Canvas::SetLeft(sd.box, x);
             Controls::Canvas::SetTop(sd.box, y);
         }
@@ -5793,8 +6475,18 @@ static void MenuTick() {
     auto& m = *g_menu;
     double now = NowMs();
     bool moving = false;
-    for (Tween* t : {&m.shownH, &m.padHt, &m.action.e, &m.action.turn}) moving |= t->Tick(now);
+    for (Tween* t : {&m.shownH, &m.fit, &m.padHt, &m.action.e, &m.action.turn, &m.add.e, &m.add.h, &m.add.x, &m.add.lookE, &m.padS}) moving |= t->Tick(now);
+    // The scroll runs after its goal, a fixed share of the way per moment: wheel notches and a finger's uneven steps become one
+    // movement. While the form moves it goes along with that instead.
+    if (m.add.h.active) { m.padScroll = m.padS.value; m.padTickAt = 0; }
+    else if (m.padScroll != m.padGoal) {
+        const double ms = m.padTickAt ? std::min(50.0, now - m.padTickAt) : 8, d = m.padGoal - m.padScroll;
+        m.padScroll = std::abs(d) < 0.3 || AnimScale() == 0 ? m.padGoal : m.padScroll + d * (1 - std::exp(-ms / m.padTau));
+        m.padTickAt = now;
+        moving = true;
+    } else m.padTickAt = 0;
     for (auto& r : m.set.row) moving |= r.e.Tick(now);
+    moving |= m.set.pickE.Tick(now);
     for (auto& s : m.slots) {
         for (auto& sd : s->side) { moving |= sd.x.Tick(now); moving |= sd.y.Tick(now); }
         moving |= s->lift.Tick(now);
@@ -5802,6 +6494,16 @@ static void MenuTick() {
     }
     PlaceSlots(m);
     if (!moving) StopMenuTick();
+}
+
+// the wheel over the pad: 64 px a notch; a trackpad's small steps as they are
+static void PadWheel(int delta) {
+    auto& m = *g_menu;
+    const bool fine = delta % 120 != 0;
+    const double form = m.add.shown ? m.add.h.to : 0, most = std::max(0.0, m.spareH - PadView(m, PadFor(m, m.padHt.to, form), form));
+    m.padTau = fine ? 35 : 70;
+    m.padGoal = std::clamp(m.padGoal - delta / 120.0 * 64, 0.0, most);
+    EnsureMenuTick();
 }
 
 // Put everything where the layout says; glide there (260 ms) or just be there.
@@ -5815,7 +6517,29 @@ static void LayoutMenu(bool animate) {
     // an item's distance from the bottom changes with the card's height, so growing at the top moves nothing
     go(m.shownH, shown.h);
     double act = m.action.on ? 40 : 0;
-    go(m.padHt, std::max({2 * kCardPad + shown.h + act, kPadTop + spare.h + kCardPad, 140.0}));
+    const double cardH = 2 * kCardPad + shown.h + act, fit = FitTo(m, cardH);
+    go(m.fit, fit);
+    // the pad: the hidden items, and "Add your own" at its foot, which grows into the form
+    auto& ad = m.add;
+    const bool form = FormOpen() && g_scriptsMost;
+    ad.shown = g_scriptsMost > 0;
+    for (auto& b : {ad.box, ad.pill, ad.edge}) b.Visibility(ad.shown ? Visibility::Visible : Visibility::Collapsed);
+    if (m.editing || !m.padShown || !animate) {        // while the pad slides away it stays as it was
+        go(m.padHt, std::max(cardH * fit, ad.shown ? kPadRest + kFormBase : kPadLeast));
+        m.spareH = spare.h;
+        // one movement for everything: the box, the page, the icons, and the list above as far as it has to make way
+        auto glide = [&](Tween& t, double v) { if (animate) t.Set(v, 320, InOutQuad); else t.Jump(v); };
+        const double h = form ? AddHeight(m) : 32, x = -kInnerW * g_add.step, look = g_add.look ? 1 : 0;
+        if (form && ad.e.value == 0) { ad.x.Jump(x); ad.lookE.Jump(look); }        // opening, its page is there already
+        else if (form) { glide(ad.x, x); glide(ad.lookE, look); }                  // closing, it keeps its page: it just fades
+        const bool still = ad.h.to == h;
+        glide(ad.h, h);
+        glide(ad.e, form ? 1 : 0);
+        m.padGoal = std::clamp(m.padGoal, 0.0, std::max(0.0, spare.h - PadView(m, PadFor(m, m.padHt.to, h), ad.shown ? h : 0)));
+        if (!animate) m.padScroll = m.padGoal;
+        else if (!still) { m.padS.Jump(m.padScroll); m.padS.Set(m.padGoal, 320, InOutQuad); }
+    }
+    Controls::Canvas::SetZIndex(m.padItems, m.dragKey.empty() ? 0 : 1);     // behind the form; what is dragged passes over it
     for (auto& s : m.slots) {
         auto a = shown.pos.find(s->key), b = spare.pos.find(s->key);
         bool drag = m.dragKey == s->key;
@@ -5832,6 +6556,7 @@ static void LayoutMenu(bool animate) {
         bool live = drag ? m.dragLive : a != shown.pos.end(), entry = drag ? !m.dragLive : b != spare.pos.end();
         // while dragged neither side collapses (that would drop the pointer capture): the other one just fades
         auto show = [&](FrameworkElement el, bool on, bool keep) {
+            if (s->going) return;
             el.Visibility(on || keep ? Visibility::Visible : Visibility::Collapsed);
             if (drag) el.Opacity(on ? 1 : 0);
         };
@@ -5841,11 +6566,11 @@ static void LayoutMenu(bool animate) {
         for (auto& sd : s->side) {
             sd.cover.Visibility(m.editing ? Visibility::Visible : Visibility::Collapsed);
             sd.tab.Visibility(m.editing && (m.dragKey.empty() || m.sizing) ? Visibility::Visible : Visibility::Collapsed);
-            sd.ring.BorderBrush(Brush(Color{(BYTE)(drag ? 0x8C : 0x47), 255, 255, 255}));
+            if (sd.pencil) sd.pencil.Visibility(m.editing && m.dragKey.empty() ? Visibility::Visible : Visibility::Collapsed);
+            sd.ring.BorderBrush(Brush(m.trash == s->key ? cFail : Color{(BYTE)(drag ? 0x8C : 0x47), 255, 255, 255}));
         }
     }
     m.padPlus.Visibility(spare.rows == 0 ? Visibility::Visible : Visibility::Collapsed);
-    m.padPlus.Opacity(m.dragKey.empty() ? 0.45 : 0.8);
     // whichever card owns the dragged item's current look goes on top, so it passes over the other one
     bool padTop = !m.dragKey.empty() && !m.dragLive;
     Controls::Canvas::SetZIndex(m.padGroup, padTop ? 2 : 0);
@@ -5864,40 +6589,65 @@ static MenuSlot* FindSlot(const std::wstring& key) {
     return nullptr;
 }
 
+static bool CanTrash(const std::wstring& key);
+static void RefreshTrash(bool animate);
+static void TrashScript(const std::wstring& key);
+static void ArmTrash(const std::wstring& key);
 static void DragMove(wf::Point p) {          // p in stage coordinates
     auto& m = *g_menu;
     m.dragX = p.X;
     m.dragY = p.Y;
-    double w = SpanW(SpanOf(m.layout, m.dragKey)), h = KeyH(m.dragKey);
-    double ix = p.X - m.dragOffX, iy = p.Y - m.dragOffY;
-    double cardTop = CardTop(m), padTop = PadTopY(m), cardEnd = cardTop + CardH(m), padEnd = padTop + m.padHt.value;
-    auto inside = [](double x, double y, double l, double t, double b) { return x >= l && x <= l + kCardW && y >= t && y <= b; };
-    auto whole = [&](double l, double t, double b) { return ix >= l && ix + w <= l + kCardW && iy >= t && iy + h <= b; };
-    // it keeps its look (live or entry) until all of it is over the other card
+    // as large as it is drawn: the card may be smaller, and what has its look with it
+    const double fit = m.fit.value, k = m.dragLive ? fit : 1;
+    double w = SpanW(SpanOf(m.layout, m.dragKey)) * k, h = KeyH(m.dragKey) * k;
+    double ix = p.X - m.dragOffX * k, iy = p.Y - m.dragOffY * k;
+    double cardTop = CardTop(m), padTop = PadTopY(m), padEnd = padTop + PadH(m);
+    const double cardL = DrawnX(m, m.cardX), cardT = DrawnY(m, cardTop), cardB = DrawnY(m, cardTop + CardH(m)), cardW = kCardW * fit;
+    auto inside = [](double x, double y, double l, double t, double b, double wide) { return x >= l && x <= l + wide && y >= t && y <= b; };
+    auto whole = [&](double l, double t, double b, double wide) { return ix >= l && ix + w <= l + wide && iy >= t && iy + h <= b; };
+    // it keeps its look (live or entry) until all of it is over the other card (as far as it can be: the card may be drawn smaller)
     bool was = m.dragLive;
-    if (m.dragLive && whole(PadLeft(m), padTop, padEnd)) m.dragLive = false;
-    else if (!m.dragLive && whole(m.cardX, cardTop, cardEnd)) m.dragLive = true;
-    bool overPad = inside(p.X, p.Y, PadLeft(m), padTop, padEnd), overCard = inside(p.X, p.Y, m.cardX, cardTop, cardEnd);
+    if (m.dragLive && whole(PadLeft(m), padTop, padEnd, kCardW)) m.dragLive = false;
+    else if (!m.dragLive && (w <= cardW - 2 * kCardPad ? whole(cardL, cardT, cardB, cardW) : inside(ix + w / 2, iy + h / 2, cardL + cardW / 4, cardT, cardB, cardW / 2))) m.dragLive = true;
+    bool overPad = inside(p.X, p.Y, PadLeft(m), padTop, padEnd, kCardW), overCard = inside(p.X, p.Y, cardL, cardT, cardB, cardW);
     bool changed = was != m.dragLive;
-    if (!overPad && !overCard) m.lastHover.clear();
+    // one of the user's own: the pill turns into a trash can as it moves
+    const bool can = !FormOpen() && CanTrash(m.dragKey) && (m.trashDrag || std::hypot(p.X - m.pressX, p.Y - m.pressY) > 6);
+    const bool hot = can && overPad && p.Y >= padEnd - kCardPad - 32 - 6;
+    if (can != m.trashDrag || hot != m.trashHot) {
+        m.trashDrag = can;
+        m.trashHot = hot;
+        RefreshTrash(true);
+    }
+    if (hot || (!overPad && !overCard)) m.lastHover.clear();
     else {
         // where items are going, not where they are mid-glide
         Flow f = FlowItems(m.layout, overPad ? m.layout.spare : m.layout.shown, m.batAvail);
         double ox = (overPad ? PadLeft(m) : m.cardX) + kCardPad;
-        double oy = overPad ? padTop + kPadTop : m.edge == kTop ? cardTop + kCardPad : ItemsBottom(m) - f.h;
+        double oy = overPad ? padTop + kPadTop - m.padScroll : m.edge == kTop ? cardTop + kCardPad : ItemsBottom(m) - f.h;
+        const wf::Point at = overPad ? p : ToCard(m, p);
+        auto move = [&](const std::wstring& to) {
+            MenuLayout before = m.layout;
+            if (!MoveItem(m.layout, m.dragKey, overPad, to)) return false;
+            if (Roomy(m.layout, before, m.batAvail, overPad)) return true;
+            m.layout = before;
+            return false;
+        };
         std::wstring hover;
-        for (auto& [k, q] : f.pos)
-            if (k != m.dragKey && p.X >= ox + q.x && p.X <= ox + q.x + q.w && p.Y >= oy + q.y && p.Y <= oy + q.y + q.h) hover = k;
+        const bool behind = overPad && p.Y > padEnd - kCardPad - (m.add.shown ? m.add.h.value : 0);      // over the pill or the form
+        if (!behind) for (auto& [k, q] : f.pos)
+            if (k != m.dragKey && at.X >= ox + q.x && at.X <= ox + q.x + q.w && at.Y >= oy + q.y && at.Y <= oy + q.y + q.h) hover = k;
         bool sameList = HasKey(overPad ? m.layout.spare : m.layout.shown, m.dragKey);
         if (hover.empty()) {
             m.lastHover.clear();
-            if (!sameList) changed |= MoveItem(m.layout, m.dragKey, overPad, L"");
+            if (!sameList) changed |= move(L"");
         } else if (hover != m.lastHover) {           // already made room for this one otherwise
             m.lastHover = hover;
-            changed |= MoveItem(m.layout, m.dragKey, overPad, hover);
+            changed |= move(hover);
         }
     }
     if (changed) LayoutMenu(true);
+    FindSlot(m.dragKey)->side[m.dragLive ? 0 : 1].box.Opacity(m.trashHot ? 0.2 : 1);
     PlaceSlots(m);
 }
 
@@ -5906,18 +6656,33 @@ static void DragEnd() {
     if (m.dragKey.empty()) return;
     auto* s = FindSlot(m.dragKey);
     double x = m.dragX - m.dragOffX, y = m.dragY - m.dragOffY;
+    const auto c = ToCard(m, {(float)m.dragX, (float)m.dragY});
     // both sides start gliding from where it was let go
-    s->side[0].x.Jump(x - m.cardX - kCardPad);
-    s->side[0].y.Jump(ItemsBottom(m) - y);
+    s->side[0].x.Jump(c.X - m.dragOffX - m.cardX - kCardPad);
+    s->side[0].y.Jump(ItemsBottom(m) - c.Y + m.dragOffY);
     s->side[1].x.Jump(x - PadLeft(m) - kCardPad);
-    s->side[1].y.Jump(y - PadTopY(m) - kPadTop);
+    s->side[1].y.Jump(y - PadTopY(m) - kPadTop + m.padScroll);
     s->lift.Set(0, 160, InOutCubic);
     for (auto& sd : s->side) sd.box.Opacity(1);
+    const std::wstring gone = m.trashHot ? m.dragKey : L"";
     m.dragKey.clear();
     m.lastHover.clear();
+    m.trashDrag = m.trashHot = false;
+    if (!gone.empty()) { TrashScript(gone); return; }
+    RefreshTrash(true);
     LayoutMenu(true);
     EnsureMenuTick();
     SaveMenuLayout();
+}
+
+// another width, if the card has room for it
+static bool SizeItem(const std::wstring& key, int cells) {
+    auto& m = *g_menu;
+    MenuLayout before = m.layout;
+    m.layout.size[key] = cells;
+    if (Roomy(m.layout, before, m.batAvail, HasKey(m.layout.spare, key))) return true;
+    m.layout = before;
+    return false;
 }
 
 static void WireSlot(MenuSlot* s, int i) {
@@ -5930,12 +6695,14 @@ static void WireSlot(MenuSlot* s, int i) {
         auto& m = *g_menu;
         auto* sl = FindSlot(key);
         e.Handled(true);
+        if (e.GetCurrentPoint(m.stage).Properties().IsRightButtonPressed()) return;       // see RightTapped
+        ArmTrash(L"");
         if (!o.as<UIElement>().CapturePointer(e.Pointer())) return;
         auto p = e.GetCurrentPoint(m.stage).Position(), q = e.GetCurrentPoint(sl->side[i].box).Position();
         m.dragKey = key;
         m.dragLive = i == 0;
         m.lastHover.clear();
-        m.dragX = p.X; m.dragY = p.Y;
+        m.dragX = m.pressX = p.X; m.dragY = m.pressY = p.Y;
         m.dragOffX = q.X; m.dragOffY = q.Y;
         sl->lift.Set(1, 160, InOutCubic);
         LayoutMenu(true);
@@ -5954,6 +6721,12 @@ static void WireSlot(MenuSlot* s, int i) {
     });
     cover.PointerCaptureLost([key](auto&&, auto&&) { if (g_menu && g_menu->dragKey == key) DragEnd(); });
 
+    if (i == 1 && ScriptKey(key))
+        cover.RightTapped([key](auto&&, Input::RightTappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (g_menu && g_menu->editing) ArmTrash(g_menu->trash == key ? L"" : key);
+        });
+
     // the size tab: drag it to a width the item allows, or click to step through them
     auto tab = sd.tab;
     auto arc = sd.tabArc;
@@ -5965,17 +6738,19 @@ static void WireSlot(MenuSlot* s, int i) {
         if (!o.as<UIElement>().CapturePointer(e.Pointer())) return;
         g_menu->sizing = true;
         g_menu->sizeMoved = false;
+        g_menu->sizeSide = i;
         g_menu->sizeLeft = Controls::Canvas::GetLeft(FindSlot(key)->side[i].box);
     });
     tab.PointerMoved([key](auto&&, Input::PointerRoutedEventArgs const& e) {
         if (!g_menu || !g_menu->sizing) return;
         e.Handled(true);
-        double want = e.GetCurrentPoint(g_menu->stage).Position().X - g_menu->sizeLeft;
+        auto at = e.GetCurrentPoint(g_menu->stage).Position();
+        double want = (g_menu->sizeSide ? at : ToCard(*g_menu, at)).X - g_menu->sizeLeft;
         auto o = SpanOptions(key);
         int best = o[0];
         for (int n : o) if (std::abs(SpanW(n) - want) < std::abs(SpanW(best) - want)) best = n;
         if (best == SpanOf(g_menu->layout, key)) return;
-        g_menu->layout.size[key] = best;
+        if (!SizeItem(key, best)) return;
         g_menu->sizeMoved = true;
         LayoutMenu(true);
     });
@@ -5987,7 +6762,7 @@ static void WireSlot(MenuSlot* s, int i) {
         if (click && !g_menu->sizeMoved) {
             auto o = SpanOptions(key);
             size_t at = std::find(o.begin(), o.end(), SpanOf(g_menu->layout, key)) - o.begin();
-            g_menu->layout.size[key] = o[(at + 1) % o.size()];
+            for (size_t n = 1; n < o.size() && !SizeItem(key, o[(at + n) % o.size()]); n++) {}
         }
         LayoutMenu(true);
         SaveMenuLayout();
@@ -6019,8 +6794,11 @@ static void SetEditing(bool on) {
     if (on) SetSettings(false);                        // it takes its place
     auto& m = *g_menu;
     if (!m.dragKey.empty()) DragEnd();
+    if (!on && g_add.phase.empty()) g_add = {};
+    m.trash.clear();
     m.editing = on;
     if (on) {
+        m.padScroll = m.padGoal = 0;
         LeaveLimitSlider();
         m.keyNav = false;
         UpdateRings();
@@ -6029,7 +6807,8 @@ static void SetEditing(bool on) {
     m.editGlyph.Text(on ? L"\xE73E" : L"\xE70F");          // tick | pencil
     m.editGlyph.Foreground(Brush(on ? cTextOn : cTextOff));
     AnimateColor(m.editBg, on ? cTileOn : cTileOff, 200);
-    LayoutMenu(true);
+    RefreshAdd(!on);                                   // its layout too
+    if (on) LayoutMenu(true);
     SlideSide(m, m.padGroup, m.padXf, on, [] {
         if (!g_menu || g_menu->editing) return;
         g_menu->padShown = false;
@@ -6047,10 +6826,10 @@ static void OpenMenu();
 static void DoAction(const std::wstring& key);
 // ---- Settings window ----
 // The edit pad's twin, in the same place beside the card, opened by the gear on the card's top-right corner: rows that
-// drop down one at a time (font, position, services), build info at the bottom. What is chosen here is kept with
+// drop down one at a time (appearance, position, services), build info at the bottom. What is chosen here is kept with
 // Wh_SetStringValue (see Choice) or by the helper (services): Windhawk's own settings can't change without its editor.
 // Everything has to fit kStageH with the tallest section open.
-static constexpr double kSetInfoH = 4 * 18 + 10 + 34, kHeadH = 50, kFontH = 32, kSwitchH = 46, kFeatH = 36, kStepH = 56;
+static constexpr double kSetInfoH = 4 * 18 + 10 + 34, kHeadH = 50, kFontH = 32, kPairH = 28, kSwitchH = 46, kFeatH = 36, kStepH = 56;
 
 static void EachText(DependencyObject const& o, std::function<void(Controls::TextBlock const&)> const& f) {
     if (!o) return;
@@ -6060,6 +6839,10 @@ static void EachText(DependencyObject const& o, std::function<void(Controls::Tex
 }
 
 // the chosen font, on the widget and in the menu, at once. Icons keep theirs, and so do the font samples (Tag).
+static void SetPicking(bool on);
+static void RefreshColors();
+static double FillColors();
+static void BuildPicker(double high);
 static void ApplyFont() {
     if (!g_w) return;
     auto set = [](bool widget) {
@@ -6072,7 +6855,10 @@ static void ApplyFont() {
     EachCopy([&] { EachText(g_w->root, set(true)); FitLabel(); });
     if (!g_menu) return;
     EachText(g_menu->stage, set(false));
+    g_menu->add.name.FontFamily(UiFont());
+    if (g_menu->set.hex) g_menu->set.hex.FontFamily(UiFont());
     for (auto& s : g_menu->scrollers) {
+        s->text.FontFamily(UiFont());                // a row's own is only there to measure by
         s->text.Measure(wf::Size{INFINITY, INFINITY});
         s->box.Height(s->text.DesiredSize().Height);
         RefreshScroll(*s);
@@ -6095,8 +6881,8 @@ static std::vector<std::wstring> FontChoices() {
 
 static void SetOption(OptionUi& o, bool on, bool animate) {
     if (o.on == on && animate) return;
-    o.on = on;
-    AnimateColor(o.bg, on ? cTileOn : Alpha(cTileOn, 0), animate ? 200 : 1);
+    o.on = *o.lit = on;
+    AnimateColor(o.bg, on ? cTileOn : Alpha(o.bg.Color(), 0), animate ? 200 : 1);
     AnimateColor(o.ink, on ? cTextOn : cTextOff, animate ? 200 : 1);
 }
 static void SetSwitch(SwitchUi& s, bool on, bool animate) {
@@ -6112,6 +6898,30 @@ static void SetSwitch(SwitchUi& s, bool on, bool animate) {
     sb.Children().Append(DA(s.x, L"X", from, to, 200, 0, Anim::EasingMode::EaseInOut));
     sb.FillBehavior(Anim::FillBehavior::Stop);
     sb.Begin();
+}
+
+static void AddTrack(SwitchUi& w, Controls::Grid const& row, double right) {
+    Controls::Border track, knob;
+    track.Width(42);
+    track.Height(24);
+    track.CornerRadius(CornerRadius{12, 12, 12, 12});
+    track.HorizontalAlignment(HorizontalAlignment::Right);
+    track.VerticalAlignment(VerticalAlignment::Center);
+    track.Margin(Thickness{0, 0, right, 0});
+    w.track = Brush(cTileOff);
+    track.Background(w.track);
+    knob.Width(16);
+    knob.Height(16);
+    knob.CornerRadius(CornerRadius{8, 8, 8, 8});
+    knob.HorizontalAlignment(HorizontalAlignment::Left);
+    knob.VerticalAlignment(VerticalAlignment::Center);
+    knob.Margin(Thickness{4, 0, 0, 0});
+    w.knob = Brush(cSubOff);
+    knob.Background(w.knob);
+    w.x = Media::TranslateTransform();
+    knob.RenderTransform(w.x);
+    track.Child(knob);
+    row.Children().Append(track);
 }
 
 static OptionUi MakeOption(const std::wstring& key, const std::wstring& text, double h, bool centre, std::function<void(std::wstring)> tap) {
@@ -6131,10 +6941,11 @@ static OptionUi MakeOption(const std::wstring& key, const std::wstring& text, do
     else o.text.Margin(Thickness{14, 0, 14, 0});
     o.box.Child(o.text);
     auto bg = o.bg;
-    // `on` lives in the settings' list, which a hover can't reach: the text colour tells
-    auto ink = o.ink;
-    o.box.PointerEntered([bg, ink](auto&&, auto&&) { if (ink.Color().R > 0x90) AnimateColor(bg, Color{0x14, 255, 255, 255}, 140); });
-    o.box.PointerExited([bg, ink](auto&&, auto&&) { if (ink.Color().R > 0x90) AnimateColor(bg, Alpha(cTileOn, 0), 140); });
+    // `on` lives in the settings' list, which a hover can't reach. (Not told by the ink's colour: that is still on its way when
+    // the pointer leaves right after a click, and the hover then took the background from the one just picked.)
+    auto lit = o.lit;
+    o.box.PointerEntered([bg, lit](auto&&, auto&&) { if (!*lit) AnimateColor(bg, Color{0x14, 255, 255, 255}, 140); });
+    o.box.PointerExited([bg, lit](auto&&, auto&&) { if (!*lit) AnimateColor(bg, Alpha(cTileOn, 0), 140); });
     o.box.Tapped([key, tap](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); if (g_menu && g_menu->set.on) tap(key); });
     return o;
 }
@@ -6359,7 +7170,7 @@ static void SetLanguage(const std::wstring& code) {
         g_w->root.Language(kLangs[n].tag);             // which country's shape a Chinese character takes
         UpdateTooltip();
         if (g_w->busy) g_w->finText = ModeName(g_w->mode); // comes in at the end of what is playing
-        else SetLabel(ModeName(g_w->mode), ModeColor(g_w->mode));
+        else SetRest(ModeName(g_w->mode), ModeColor(g_w->mode));
     });
     if (!g_menu) return;
     auto& m = *g_menu;
@@ -6370,6 +7181,7 @@ static void SetLanguage(const std::wstring& code) {
     RefreshUpdates();
     RefreshAction();
     RefreshSettings();
+    RefreshAdd(false);
     if (!m.open || m.closing || AnimScale() == 0) return;
     Anim::Storyboard sb;
     for (auto g : {m.cardGroup, m.set.group}) if (g.Opacity() > 0.99) sb.Children().Append(DA(g, L"Opacity", 0.25, 1, 320, 0, Anim::EasingMode::EaseInOut));
@@ -6503,6 +7315,341 @@ static void OpenTaskbarSettings() {
     CloseMenu();
 }
 
+// ---- Appearance: the colours ----
+static std::vector<std::wstring> FontChoices();
+static void RefreshAdd(bool animate);
+static void PaintMain(int i, int ms);
+
+// what the scheme colours, painted again. At once while one is being picked
+static void ApplyScheme() {
+    if (!TakeScheme() || !g_menu || !g_w) return;
+    auto& m = *g_menu;
+    auto& s = m.set;
+    g_colorNow = s.pickDrag != 0;
+    AnimateColor(m.onFill, cTileOn);
+    AnimateColor(m.onInk, cTextOn);
+    for (auto& b : m.onSoft) AnimateColor(b, Alpha(cTextOn, 0.12), 1);
+    for (auto* list : {&s.fonts, &s.weights, &s.langs, &s.same}) for (auto& o : *list) if (o.on) SetOption(o, true, false);
+    for (auto& w : s.switches) SetSwitch(w, w.on, false);
+    for (auto* w : {&m.add.admin, &m.add.ask}) if (w->track) SetSwitch(*w, w->on, false);
+    for (int i : {0, 1}) PaintMain(i, 350);
+    if (s.on) { AnimateColor(s.gearBg, cTileOn); s.gearGlyph.Foreground(Brush(cTextOn)); }
+    if (m.editing) { AnimateColor(m.editBg, cTileOn); m.editGlyph.Foreground(Brush(cTextOn)); }
+    RefreshMenu();
+    RefreshAdd(false);
+    g_colorNow = false;
+}
+static void SetScheme(const std::wstring& v) {
+    g_schemeTry.clear();
+    g_scheme = v;
+    SaveChoice(L"scheme", v, L"");
+    ApplyScheme();
+    RefreshSettings();
+}
+static bool OwnColor() {
+    const std::wstring& v = g_schemeTry.empty() ? g_scheme : g_schemeTry;
+    return !v.empty() && std::find(std::begin(kSchemes), std::end(kSchemes), v) == std::end(kSchemes);
+}
+static constexpr double kPickW = kInnerW - 20, kPickLow = 0.4;         // the darkest: darker ones would only be made lighter again
+static void PlacePicker() {
+    auto& s = g_menu->set;
+    if (!s.picker) return;
+    const Color c = Hsv(s.pickH, s.pickS, s.pickV);
+    s.fieldBg.Color(Hsv(s.pickH, 1, 1));
+    Controls::Canvas::SetLeft(s.fieldKnob, 6 + 2 + s.pickS * (kPickW - 24));
+    Controls::Canvas::SetTop(s.fieldKnob, 10 + 2 + (1 - s.pickV) / (1 - kPickLow) * (s.field.Height() - 24));
+    s.fieldKnob.Fill(Brush(c));
+    s.hueKnob.Margin(Thickness{1 + s.pickH * (kPickW - 22), 0, 0, 0});
+    s.hueKnob.Fill(Brush(Hsv(s.pickH, 1, 1)));
+}
+static std::wstring Upper(std::wstring v) { for (auto& c : v) c = (wchar_t)towupper(c); return v; }
+static std::wstring Lower(std::wstring v) { for (auto& c : v) c = (wchar_t)towlower(c); return v; }
+static void PickFrom(Color c) {
+    auto& s = g_menu->set;
+    ToHsv(c, s.pickH, s.pickS, s.pickV);
+    s.pickV = std::max(kPickLow, s.pickV);
+    PlacePicker();
+}
+// seen everywhere while the pointer is down, kept as it lets go
+static void PickAt(int what, double x, double y) {
+    auto& s = g_menu->set;
+    if (what == 1) {
+        s.pickS = std::clamp((x - 12) / (kPickW - 24), 0.0, 1.0);
+        s.pickV = 1 - (1 - kPickLow) * std::clamp((y - 12) / (s.field.Height() - 24), 0.0, 1.0);
+    } else {
+        s.pickH = std::clamp((x - 11) / (kPickW - 22), 0.0, 0.9999);
+        if (s.pickS < 0.02) s.pickS = 0.6;
+    }
+    s.pickDrag = what;
+    PlacePicker();
+    g_schemeTry = Hex24(Hsv(s.pickH, s.pickS, s.pickV));
+    s.hex.Text(L"#" + Upper(g_schemeTry));
+    ApplyScheme();
+    RefreshColors();
+}
+static void PickKeep() {
+    if (g_menu) g_menu->set.pickDrag = 0;
+    if (!g_schemeTry.empty()) SetScheme(std::wstring(g_schemeTry));
+}
+static void SetPicking(bool on) {
+    auto& s = g_menu->set;
+    if (s.picking == on || !s.picker) return;
+    if (!on) PickKeep();
+    s.picking = on;
+    if (on) {
+        PickFrom(cTileOn);
+        s.hex.Text(L"#" + Upper(Hex24(cTileOn)));
+    } else if (g_menu->open) g_menu->host.Focus(FocusState::Programmatic);
+    s.hex.IsTabStop(on);
+    s.pickE.Set(on ? 1 : 0, 260, InOutCubic);
+    RefreshColors();
+    EnsureMenuTick();
+}
+static void RefreshColors() {
+    auto& s = g_menu->set;
+    const std::wstring& now = g_schemeTry.empty() ? g_scheme : g_schemeTry;
+    const bool own = OwnColor();
+    for (auto& o : s.same) SetOption(o, now.empty() && !s.picking, true);
+    for (auto& [k, b] : s.dots) b.BorderBrush(Brush(Alpha(cTextOff, (k == L"own" ? s.picking || own : !s.picking && k == now) ? 1 : 0)));
+    if (!s.ownDot) return;
+    s.ownDot.Visibility(own ? Visibility::Visible : Visibility::Collapsed);
+    if (own) s.ownDot.Fill(Brush(Rgb(Hex24(now))));
+}
+// all the hues, in a circle
+static Media::Imaging::WriteableBitmap HueWheel(int side) {
+    Media::Imaging::WriteableBitmap b(side, side);
+    uint8_t* to = b.PixelBuffer().data();
+    const double r = side / 2.0;
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++) {
+            const double dx = x + 0.5 - r, dy = y + 0.5 - r, a = std::clamp(r - std::hypot(dx, dy) + 0.5, 0.0, 1.0);
+            const Color c = Hsv(std::fmod(std::atan2(-dy, dx) / (2 * 3.14159265358979) + 1, 1.0), 0.62, 1);
+            uint8_t* p = to + (y * side + x) * 4;
+            p[0] = (uint8_t)(c.B * a); p[1] = (uint8_t)(c.G * a); p[2] = (uint8_t)(c.R * a); p[3] = (uint8_t)(255 * a);
+        }
+    b.Invalidate();
+    return b;
+}
+// a text field in the menu's look
+static Controls::TextBox MakeInput(double h, double size, int most) {
+    Controls::TextBox t;
+    t.Template(winrt::Windows::UI::Xaml::Markup::XamlReader::Load(std::wstring(
+        LR"(<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="TextBox"><Grid>)"
+        LR"(<Border Background="{TemplateBinding Background}" CornerRadius=")") + std::to_wstring((int)(h / 2)) + LR"("/><Grid Margin="16,0,16,0" VerticalAlignment="Center">)"
+        LR"(<ScrollViewer x:Name="ContentElement" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" IsTabStop="False" ZoomMode="Disabled"/>)"
+        LR"(<TextBlock x:Name="PlaceholderTextContentPresenter" Text="{TemplateBinding PlaceholderText}" Foreground="#FF8D8892" IsHitTestVisible="False"/></Grid></Grid></ControlTemplate>)").as<Controls::ControlTemplate>());
+    t.Height(h);
+    t.MinWidth(0);
+    t.MinHeight(0);
+    t.MaxLength(most);
+    t.Foreground(Brush(cTextOff));
+    t.SelectionHighlightColor(Brush(Rgb(0x6f5aa8)));
+    t.FontFamily(UiFont());
+    t.FontSize(size);
+    t.FontWeight(winrt::Windows::UI::Text::FontWeight{500});
+    t.IsSpellCheckEnabled(false);
+    t.UseSystemFocusVisuals(false);
+    return t;
+}
+static Shapes::Ellipse Knob() {
+    Shapes::Ellipse k;
+    k.Width(20);
+    k.Height(20);
+    k.Stroke(Brush(cInk));
+    k.StrokeThickness(2.5);
+    k.IsHitTestVisible(false);
+    return k;
+}
+// strength across and brightness down, the hues in a strip, the code to type, Done
+static void BuildPicker(double high) {
+    auto& s = g_menu->set;
+    const double fieldH = high - 10 - 10 - 22 - 10 - 32;
+    s.picker = Controls::Canvas();
+    s.picker.Width(kInnerW - 8);
+    s.picker.Height(high);
+    s.picker.Opacity(0);
+    auto kids = s.picker.Children();
+    auto shade = [](Color from, Color to, bool across) {
+        Media::LinearGradientBrush b;
+        b.StartPoint(wf::Point{0, 0});
+        b.EndPoint(across ? wf::Point{1, 0} : wf::Point{0, 1});
+        for (int i : {0, 1}) {
+            Media::GradientStop g;
+            g.Offset(i);
+            g.Color(i ? to : from);
+            b.GradientStops().Append(g);
+        }
+        return b;
+    };
+    s.field = Controls::Border();
+    s.field.Width(kPickW);
+    s.field.Height(fieldH);
+    s.field.CornerRadius(CornerRadius{14, 14, 14, 14});
+    s.fieldBg = Brush(cTileOn);
+    s.field.Background(s.fieldBg);
+    Controls::Grid in;
+    for (bool across : {true, false}) {
+        Controls::Border b;
+        b.CornerRadius(CornerRadius{14, 14, 14, 14});
+        b.Background(across ? shade(Color{255, 255, 255, 255}, Color{0, 255, 255, 255}, true) : shade(Color{0, 0, 0, 0}, Color{(uint8_t)(255 * (1 - kPickLow)), 0, 0, 0}, false));
+        b.IsHitTestVisible(false);
+        in.Children().Append(b);
+    }
+    s.field.Child(in);
+    Controls::Canvas::SetLeft(s.field, 6);
+    Controls::Canvas::SetTop(s.field, 10);
+    kids.Append(s.field);
+    s.fieldKnob = Knob();
+    kids.Append(s.fieldKnob);
+    s.hue = Controls::Border();
+    s.hue.Width(kPickW);
+    s.hue.Height(22);
+    s.hue.CornerRadius(CornerRadius{11, 11, 11, 11});
+    Media::LinearGradientBrush rainbow;
+    rainbow.StartPoint(wf::Point{0, 0});
+    rainbow.EndPoint(wf::Point{1, 0});
+    for (int i = 0; i <= 6; i++) {
+        Media::GradientStop g;
+        g.Offset(i / 6.0);
+        g.Color(Hsv(i % 6 / 6.0, 1, 1));
+        rainbow.GradientStops().Append(g);
+    }
+    s.hue.Background(rainbow);
+    s.hueKnob = Knob();
+    s.hueKnob.HorizontalAlignment(HorizontalAlignment::Left);
+    s.hue.Child(s.hueKnob);
+    Controls::Canvas::SetLeft(s.hue, 6);
+    Controls::Canvas::SetTop(s.hue, 10 + fieldH + 10);
+    kids.Append(s.hue);
+    for (int what : {1, 2}) {
+        auto el = what == 1 ? s.field : s.hue;
+        auto at = [what](Input::PointerRoutedEventArgs const& e) {
+            auto p = e.GetCurrentPoint(what == 1 ? g_menu->set.field : g_menu->set.hue).Position();
+            PickAt(what, p.X, p.Y);
+        };
+        el.PointerPressed([at](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (g_menu && g_menu->set.picking && o.as<UIElement>().CapturePointer(e.Pointer())) at(e);
+        });
+        el.PointerMoved([at, what](auto&&, Input::PointerRoutedEventArgs const& e) { if (g_menu && g_menu->set.pickDrag == what) { e.Handled(true); at(e); } });
+        el.PointerReleased([](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
+            e.Handled(true);
+            PickKeep();
+            o.as<UIElement>().ReleasePointerCapture(e.Pointer());
+        });
+        el.PointerCaptureLost([](auto&&, auto&&) { if (g_menu && g_menu->set.pickDrag) PickKeep(); });
+    }
+    Controls::Grid foot;
+    foot.Width(kInnerW - 14);
+    foot.ColumnSpacing(6);
+    for (int c = 0; c < 2; c++) {
+        Controls::ColumnDefinition cd;
+        cd.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        foot.ColumnDefinitions().Append(cd);
+    }
+    s.hex = MakeInput(32, 13, 7);
+    s.hex.Background(Brush(Rgb(0x1c1b1f)));
+    s.hex.IsTabStop(false);
+    s.hex.BeforeTextChanging([](auto&&, Controls::TextBoxBeforeTextChangingEventArgs const& e) {
+        std::wstring t(e.NewText());
+        if (!t.empty() && t[0] == L'#') t.erase(0, 1);
+        if (t.size() > 6 || t.find_first_not_of(L"0123456789abcdefABCDEF") != std::wstring::npos) e.Cancel(true);
+    });
+    s.hex.TextChanged([](wf::IInspectable const& o, auto&&) {
+        if (!g_menu || !g_menu->set.picking || g_menu->set.pickDrag) return;
+        std::wstring t(o.as<Controls::TextBox>().Text());
+        if (!t.empty() && t[0] == L'#') t.erase(0, 1);
+        if (!IsHex24(t) || Lower(t) == Hex24(cTileOn) || Lower(t) == g_scheme) return;
+        PickFrom(Rgb(Hex24(t)));
+        SetScheme(Lower(t));
+    });
+    foot.Children().Append(s.hex);
+    auto done = MakeAction(Tr(L"Done"), [] { SetPicking(false); }).first;
+    done.Height(32);
+    Controls::Grid::SetColumn(done, 1);
+    foot.Children().Append(done);
+    Controls::Canvas::SetLeft(foot, 3);
+    Controls::Canvas::SetTop(foot, high - 32);
+    kids.Append(foot);
+}
+// "Color scheme" and "Same as Windows" on one line, under it eight colours and one's own; returns its height
+static double FillColors() {
+    auto& s = g_menu->set;
+    auto& body = s.row[0].body;
+    s.same.clear();
+    s.dots.clear();
+    s.picking = false;
+    s.pickE.Jump(0);
+    Controls::Grid top;
+    top.Height(32);
+    for (auto w : {GridLengthHelper::FromValueAndType(1, GridUnitType::Star), GridLengthHelper::Auto()}) {
+        Controls::ColumnDefinition cd;
+        cd.Width(w);
+        top.ColumnDefinitions().Append(cd);
+    }
+    auto label = MenuText(12, 400, cSubOff);
+    label.Text(Tr(L"Color scheme"));
+    label.VerticalAlignment(VerticalAlignment::Center);
+    label.Margin(Thickness{14, 0, 8, 0});
+    auto same = MakeOption(L"", Tr(L"Same as Windows"), kPairH, true, [](std::wstring) { SetPicking(false); SetScheme(L""); });
+    same.text.Margin(Thickness{14, 0, 14, 0});
+    Controls::Grid::SetColumn(same.box, 1);
+    top.Children().Append(label);
+    top.Children().Append(same.box);
+    body.Children().Append(top);
+    s.same.push_back(same);
+    Controls::Grid dots;
+    dots.Height(36);
+    const int most = (int)ARRAYSIZE(kSchemes) + 1;
+    for (int i = 0; i < most; i++) {
+        Controls::ColumnDefinition cd;
+        cd.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        dots.ColumnDefinitions().Append(cd);
+        const std::wstring k = i < most - 1 ? kSchemes[i] : L"own";
+        Controls::Border b;                            // the dot, in a ring when it is the one
+        SizeRoundButton(b, 30);
+        b.HorizontalAlignment(HorizontalAlignment::Center);
+        b.VerticalAlignment(VerticalAlignment::Center);
+        b.BorderThickness(Thickness{2, 2, 2, 2});
+        b.Background(Brush(Color{0, 0, 0, 0}));
+        if (k != L"own") {
+            Shapes::Ellipse d;
+            d.Width(20);
+            d.Height(20);
+            d.Fill(Brush(Rgb(Hex24(k))));
+            b.Child(d);
+        } else {
+            Controls::Grid g;
+            Controls::Image wheel;
+            wheel.Width(20);
+            wheel.Height(20);
+            wheel.Source(HueWheel(60));
+            s.ownDot = Shapes::Ellipse();
+            s.ownDot.Width(12);
+            s.ownDot.Height(12);
+            s.ownDot.Stroke(Brush(cTileOff));
+            s.ownDot.StrokeThickness(1.5);
+            g.Children().Append(wheel);
+            g.Children().Append(s.ownDot);
+            b.Child(g);
+        }
+        b.PointerEntered([i](auto&&, auto&&) { if (g_menu) FadeTo(g_menu->set.dots[i].second.Child(), 0.8); });
+        b.PointerExited([i](auto&&, auto&&) { if (g_menu) FadeTo(g_menu->set.dots[i].second.Child(), 1); });
+        b.Tapped([k](auto&&, Input::TappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (!g_menu || !g_menu->set.on) return;
+            if (k == L"own") { SetPicking(!g_menu->set.picking); return; }
+            SetPicking(false);
+            SetScheme(k);
+        });
+        Controls::Grid::SetColumn(b, i);
+        dots.Children().Append(b);
+        s.dots.push_back({k, b});
+    }
+    body.Children().Append(dots);
+    return 68;
+}
+
 // a section's inside, built again only when what is in it changes
 static void FillSection(int i) {
     auto& s = g_menu->set;
@@ -6520,10 +7667,30 @@ static void FillSection(int i) {
     std::erase_if(s.switches, [i](auto& w) { return w.section == i; });
     double h = 8;
     if (i == 0) {
+        h += FillColors();
         s.fonts.clear();
         s.weights.clear();
-        for (auto& f : FontChoices()) {
-            auto o = MakeOption(f, f, kFontH, false, [](std::wstring k) {
+        s.fontPart = Controls::StackPanel();
+        s.fontPart.Width(kInnerW - 8);
+        auto part = s.fontPart.Children();
+        auto label = MenuText(12, 400, cSubOff);
+        label.Text(Tr(L"Font"));
+        label.Height(22);
+        label.Margin(Thickness{14, 1, 14, -1});
+        part.Append(label);
+        // two beside each other
+        const auto all = FontChoices();
+        const double fontsH = ((int)all.size() + 1) / 2 * kPairH;
+        Controls::Grid pairs;
+        pairs.Height(fontsH);
+        for (int c = 0; c < 2; c++) {
+            Controls::ColumnDefinition cd;
+            cd.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            pairs.ColumnDefinitions().Append(cd);
+        }
+        for (int n = 0; n < (int)all.size(); n++) {
+            auto& f = all[n];
+            auto o = MakeOption(f, f, kPairH, false, [](std::wstring k) {
                 g_fontFamily = k;
                 SaveChoice(L"font", k, StringSetting(L"labelFont", L"Google Sans Flex"));
                 ApplyFont();
@@ -6531,17 +7698,20 @@ static void FillSection(int i) {
             });
             o.text.FontFamily(Media::FontFamily(FontSource(f)));          // each in its own
             o.text.Tag(winrt::box_value(true));
-            body.Children().Append(o.box);
+            o.box.VerticalAlignment(VerticalAlignment::Top);
+            o.box.Margin(Thickness{0, n / 2 * kPairH, 0, 0});
+            Controls::Grid::SetColumn(o.box, n % 2);
+            pairs.Children().Append(o.box);
             s.fonts.push_back(o);
-            h += kFontH;
         }
+        part.Append(pairs);
         Controls::Grid g;
         g.Margin(Thickness{0, 4, 0, 0});
         for (int c = 0; c < 4; c++) {
             Controls::ColumnDefinition cd;
             cd.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
             g.ColumnDefinitions().Append(cd);
-            auto o = MakeOption(std::to_wstring(kWeights[c].first), Tr(kWeights[c].second), 32, true, [](std::wstring k) {
+            auto o = MakeOption(std::to_wstring(kWeights[c].first), Tr(kWeights[c].second), 30, true, [](std::wstring k) {
                 g_fontWeight = (uint16_t)_wtoi(k.c_str());
                 SaveChoice(L"weight", k, StringSetting(L"labelFontWeight", L"medium"));
                 ApplyFont();
@@ -6552,8 +7722,7 @@ static void FillSection(int i) {
             g.Children().Append(o.box);
             s.weights.push_back(o);
         }
-        body.Children().Append(g);
-        h += 36;
+        part.Append(g);
         // any other: Windows' own font list, or a file
         Controls::Grid two;
         two.Margin(Thickness{0, 6, 0, 0});
@@ -6576,8 +7745,17 @@ static void FillSection(int i) {
             two.Children().Append(b);
             (c ? s.importBtn : s.pickBtn) = b;
         }
-        body.Children().Append(two);
-        h += 38;
+        part.Append(two);
+        // the picker lies over all of that: the pane stays as tall as it is
+        const double partH = std::max(178.0, 22 + fontsH + 34 + 38);
+        Controls::Grid hold;
+        hold.Height(partH);
+        s.fontPart.VerticalAlignment(VerticalAlignment::Top);
+        hold.Children().Append(s.fontPart);
+        BuildPicker(partH);
+        hold.Children().Append(s.picker);
+        body.Children().Append(hold);
+        h += partH;
     } else if (i == 4) {
         // each in its own language, two beside each other
         s.langs.clear();
@@ -6700,27 +7878,7 @@ static void FillSection(int i) {
             txt.Children().Append(t);
             txt.Children().Append(line->box);
             row.Children().Append(txt);
-            Controls::Border track, knob;
-            track.Width(42);
-            track.Height(24);
-            track.CornerRadius(CornerRadius{12, 12, 12, 12});
-            track.HorizontalAlignment(HorizontalAlignment::Right);
-            track.VerticalAlignment(VerticalAlignment::Center);
-            track.Margin(Thickness{0, 0, 10, 0});
-            w.track = Brush(cTileOff);
-            track.Background(w.track);
-            knob.Width(16);
-            knob.Height(16);
-            knob.CornerRadius(CornerRadius{8, 8, 8, 8});
-            knob.HorizontalAlignment(HorizontalAlignment::Left);
-            knob.VerticalAlignment(VerticalAlignment::Center);
-            knob.Margin(Thickness{4, 0, 0, 0});
-            w.knob = Brush(cSubOff);
-            knob.Background(w.knob);
-            w.x = Media::TranslateTransform();
-            knob.RenderTransform(w.x);
-            track.Child(knob);
-            row.Children().Append(track);
+            AddTrack(w, row, 10);
             row.Tapped([k = k](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); if (g_menu && g_menu->set.on) ToggleService(k); });
             body.Children().Append(row);
             w.row = row;
@@ -6731,7 +7889,7 @@ static void FillSection(int i) {
         }
     }
     if (i == 1) h += FillPosition();
-    for (auto* list : {&s.fonts, &s.weights, &s.langs}) for (auto& o : *list) if (!o.set) { o.set = true; SetOption(o, false, false); }
+    for (auto* list : {&s.fonts, &s.weights, &s.langs, &s.same}) for (auto& o : *list) if (!o.set) { o.set = true; SetOption(o, false, false); }
     s.row[i].h = h + 8;                                // 4 px above and below
     body.Height(h - 8);
 }
@@ -6743,6 +7901,7 @@ static void RefreshSettings() {
     for (auto& o : s.fonts) SetOption(o, o.key == g_fontFamily, true);
     for (auto& o : s.weights) SetOption(o, o.key == std::to_wstring(g_fontWeight), true);
     for (auto& o : s.langs) SetOption(o, o.key == g_langPick, true);
+    RefreshColors();
     s.chipText.Text(kLangs[g_lang].name);
     s.chipText.Language(kLangs[g_lang].tag);
     for (auto& w : s.switches) {
@@ -6813,7 +7972,15 @@ static void PlaceSettings(MenuUi& m) {
         if (r.turn) r.turn.Angle(180 * r.e.value);
         body += h;
     }
-    double h = std::max(CardH(m), kPadTop + 4 * (kHeadH + 8) + body + 4 + kSetInfoH + kCardPad), top = TopOf(m, h);
+    if (s.picker) {
+        const double e = s.pickE.value;
+        s.fontPart.Opacity(1 - e);
+        s.picker.Opacity(e);
+        s.fontPart.IsHitTestVisible(!s.picking);
+        s.picker.IsHitTestVisible(s.picking);
+        s.picker.Visibility(e > 0 || s.picking ? Visibility::Visible : Visibility::Collapsed);
+    }
+    double h = std::max(CardH(m) * m.fit.value, kPadTop + 4 * (kHeadH + 8) + body + 4 + kSetInfoH + kCardPad), top = TopOf(m, h);
     Controls::Canvas::SetTop(s.plate, top);
     s.plate.Height(h);
     Controls::Canvas::SetTop(s.caption, top + 14);
@@ -6827,6 +7994,7 @@ static void OpenSection(int i) {
     auto& s = g_menu->set;
     s.sure = false;
     s.note.clear();
+    SetPicking(false);
     s.open = s.open == i ? -1 : i;
     for (int k = 0; k < 5; k++) s.row[k].e.Set(k == s.open ? 1 : 0, 260, InOutCubic);
     RefreshSettings();
@@ -6843,6 +8011,7 @@ static void SetSettings(bool on) {
     }
     s.on = s.shown = true;
     s.sure = false;
+    SetPicking(false);
     if (on) RefreshSettings();
     s.on = on;
     s.gearGlyph.Text(on ? L"\xE711" : L"\xE713");      // cross | gear
@@ -6883,6 +8052,8 @@ static void FontAnswer(const JVal& m) {
 // as the menu opens and closes: away, at once
 static void ResetSettings(MenuUi& m) {
     auto& s = m.set;
+    SetPicking(false);
+    s.pickE.Jump(0);
     s.on = s.shown = s.sure = s.stepNav = false;
     s.stepOver = -1;
     s.open = -1;
@@ -6982,7 +8153,7 @@ static void BuildSettings(MenuUi& m, Controls::Border plate) {
     s.group.Children().Append(s.chip);
     dropDown(s.row[4]);
 
-    static const wchar_t* const names[4][2] = {{L"\xE8D2", L"Font"}, {L"\xE7C2", L"Position"}, {L"\xE9F5", L"Services"}, {L"\xE9D5", L"Features"}};
+    static const wchar_t* const names[4][2] = {{L"\xE790", L"Appearance"}, {L"\xE7C2", L"Position"}, {L"\xE9F5", L"Services"}, {L"\xE9D5", L"Features"}};
     for (int i = 0; i < 4; i++) {
         auto& r = s.row[i];
         r.head = Controls::Border();
@@ -7247,7 +8418,10 @@ static std::vector<ActionItem> ActionItems() {
         std::wstring t = Tr(L"Switch anyway? Eco is still waiting on Linux. Start Linux once first, or its screen may come up wrong.");
         v.push_back({L"ultimate", t, t, L"pending reboot"});
     }
-    if (g_connected && g_menu && g_menu->action.install) {
+    if (g_connected && g_menu && g_menu->action.install < 0) {
+        std::wstring name = w.updates[L"yoursName"].str();
+        v.push_back({L"updyours " + w.updates[L"yoursId"].str(), name, TrF(L"Update {0} yourself?", name), L"app update"});
+    } else if (g_connected && g_menu && g_menu->action.install) {
         int n = g_menu->action.install;
         v.push_back({L"updrun", TrN(L"1 update", L"{0} updates", n), TrN(L"Install 1 update?", L"Install {0} updates?", n), L"app update"});
     }
@@ -7255,6 +8429,7 @@ static std::vector<ActionItem> ActionItems() {
         // the rest comes from the helper, so none of it is current
         v.push_back({L"helper", Tr(L"GPU Orbit Helper stopped"), Tr(L"Start it?"), L"helper error", true});
     } else {
+        if (!w.cooling.empty()) v.push_back({L"cooling", CoolingText(w.cooling), Tr(L"Show how?"), L"cooling fault", true});
         if (has(w.issues, L"ghelper")) v.push_back({L"ghelper", Tr(L"G-Helper isn\u2019t running"), Tr(L"Start it?"), L"G-Helper error", true});
         if (has(w.issues, L"install")) v.push_back({L"install", Tr(L"G-Helper isn\u2019t installed"), Tr(L"Get it?"), L"G-Helper error", true});
         if (has(w.issues, L"hardware")) v.push_back({L"hardware", Tr(L"Can\u2019t read the GPU mode"), Tr(L"Open G-Helper?"), L"GPU mode error", true});
@@ -7319,14 +8494,16 @@ static std::vector<ActionItem> ActionFrames() {
 
 static bool IsReboot(const std::wstring& key) { return key == L"reboot" || key == L"updreboot" || key == L"linux"; }
 // the reboot glyph (0), the Updates tile's download icon, or the warning triangle
-static wchar_t MarkOf(const std::wstring& key) { return IsReboot(key) ? 0 : key == L"widget" || key == L"widgetbusy" || key == L"updrun" ? 0xE896 : 0xE7BA; }
+static wchar_t MarkOf(const std::wstring& key) { return IsReboot(key) ? 0 : key == L"widget" || key == L"widgetbusy" || key == L"updrun" || key.starts_with(L"updyours") ? 0xE896 : 0xE7BA; }
 static void DoAction(const std::wstring& key) {
     if (IsReboot(key)) SendCommand(key == L"linux" ? "reboot linux" : "reboot");     // the helper reboots only when it knows a reason too
     else if (key == L"widget" || key == L"widgetfail") UpdateWidget();
     else if (key == L"updrun") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("updates run"); }
+    else if (key.starts_with(L"updyours ")) { AllowSetForegroundWindow(ASFW_ANY); SendCommand("updates yours " + winrt::to_string(key.substr(9))); }
     else if (key == L"updfail") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("updates log"); }
     else if (key == L"ghelper" || key == L"hardware" || key == L"settings") SendCommand("open");      // starts it if it isn't running
     else if (key == L"install") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("ghelper get"); }
+    else if (key == L"cooling") { AllowSetForegroundWindow(ASFW_ANY); SendCommand("cooling help"); }
     else if (key == L"sim") SendCommand("sim stop");
     else if (key == L"ultimate") SendCommand("mux ultimate");
     else if (key == L"backup") g_retry = true;
@@ -7470,7 +8647,7 @@ static void RefreshAction() {
     if (!g_menu || !g_w) return;
     auto& m = *g_menu;
     auto& a = m.action;
-    if (a.install && (!g_connected || g_w->updates[L"phase"].str() == L"run" || (int)g_w->updates[L"apps"].num(0) != a.install)) {
+    if (a.install && (!g_connected || g_w->updates[L"phase"].str() == L"run" || (a.install < 0 ? g_w->updates[L"yours"].num(0) == 0 : (int)g_w->updates[L"apps"].num(0) != a.install))) {
         a.install = 0;                                     // begun elsewhere, or not as many any more
         RefreshUpdates();
     }
@@ -7520,7 +8697,7 @@ static void AskInstall(int apps) {
     a.install = apps;
     RefreshAction();
     RefreshUpdates();
-    if (apps && a.on && a.item.key == L"updrun") SetAsking(true);
+    if (apps && a.on && (a.item.key == L"updrun" || a.item.key.starts_with(L"updyours"))) SetAsking(true);
 }
 // a new version of the widget is in the bar already: turn it to that one and ask
 static void AskWidget() {
@@ -7721,6 +8898,1063 @@ static void BuildAction(MenuUi& m) {
     a.root.Children().Append(a.ask);
 }
 
+// ---- "Add your own" ----
+// A pill at the foot of the pad that grows into a form of two pages: what the button is like, then its script. What is chosen
+// is in g_add; RefreshAdd draws it. The script itself is picked, read, kept and run by the helper.
+static const wchar_t* const kScriptIcons[] = {L"E756", L"E8BB", L"E774", L"E945", L"E768", L"E895", L"E74D", L"E8B7", L"E7FC", L"E714", L"E8D6", L"E767", L"E7E8", L"E701", L"E702", L"E7F4"};
+static const wchar_t* const kScriptColors[] = {L"", L"none", L"d0bcff", L"f2f4f7", L"f5d361", L"b5dc5a", L"5fdcec", L"ff5c60"};      // "": the scheme's; none: grey
+static constexpr double kFormW = kInnerW - 2 * kFormPad;
+static const Color cField = cCard, cBtn = Rgb(0x3a3740), cBtnOver = Rgb(0x4c4854);
+
+static std::wstring GlyphOf(const std::wstring& hex) { return std::wstring(1, (wchar_t)wcstol(hex.c_str(), nullptr, 16)); }
+static Color HexColor(const std::wstring& hex) { return Rgb((uint32_t)wcstoul(hex.c_str(), nullptr, 16)); }
+static std::string Utf8(const std::wstring& w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    return s;
+}
+// a light colour for each point of the strip (0..1), and back (-1: not one of them)
+static Color Pastel(double at) {
+    auto ch = [&](double n) {
+        double k = std::fmod(n + at * 12, 12.0), l = 0.77, a = 0.85 * (1 - l);
+        return (uint32_t)std::lround(255 * (l - a * std::clamp(std::min(k - 3, 9 - k), -1.0, 1.0)));
+    };
+    return Rgb(ch(0) << 16 | ch(8) << 8 | ch(4));
+}
+static double PastelAt(Color c) {
+    double best = 1e9, at = -1;
+    for (int i = 0; i < 240; i++) {
+        Color p = Pastel(i / 240.0);
+        double d = std::abs(p.R - c.R) + std::abs(p.G - c.G) + std::abs(p.B - c.B);
+        if (d < best) { best = d; at = i / 240.0; }
+    }
+    return best <= 6 ? at : -1;
+}
+
+// an icon is a sign of the icon font (4 hex digits) or one the user brought
+static bool OwnIcon(const std::wstring& icon) { return icon.size() == 9 && icon[0] == L'i'; }
+static void SetIcon(Controls::TextBlock const& glyph, Controls::Image const& pic, const std::wstring& icon, Color ink) {
+    auto* own = OwnIcon(icon) ? IconOf(icon) : nullptr;
+    const std::wstring sign = own ? L"" : GlyphOf(OwnIcon(icon) ? L"E756" : icon);
+    if (std::wstring_view(glyph.Text()) != sign) glyph.Text(sign);
+    glyph.Foreground(Brush(ink));
+    pic.Visibility(own ? Visibility::Visible : Visibility::Collapsed);
+    if (!own) { pic.Source(nullptr); return; }
+    wchar_t key[24];
+    swprintf(key, 24, L"%ls %02x%02x%02x", icon.c_str(), own->tint ? ink.R : 0, own->tint ? ink.G : 0, own->tint ? ink.B : 0);
+    auto& b = g_menu->pics.try_emplace(key, nullptr).first->second;
+    if (!b) {
+        b = Media::Imaging::WriteableBitmap(kIconSide, kIconSide);
+        uint8_t* to = b.PixelBuffer().data();
+        for (int i = 0; i < kIconSide * kIconSide; i++) {
+            if (!own->tint) { memcpy(to + i * 4, own->px.data() + i * 4, 4); continue; }
+            const int a = own->px[i];
+            to[i * 4] = (uint8_t)(ink.B * a / 255); to[i * 4 + 1] = (uint8_t)(ink.G * a / 255); to[i * 4 + 2] = (uint8_t)(ink.R * a / 255); to[i * 4 + 3] = (uint8_t)a;
+        }
+        b.Invalidate();
+    }
+    pic.Source(b);
+}
+static Controls::Image MakePic(double size) {
+    Controls::Image p;
+    p.Width(size);
+    p.Height(size);
+    p.VerticalAlignment(VerticalAlignment::Center);
+    p.IsHitTestVisible(false);
+    p.Visibility(Visibility::Collapsed);
+    return p;
+}
+
+static void RefreshAdd(bool animate);
+static int IconRows() { return 2 + (g_iconsKnown ? (int)g_icons.size() / 8 + 1 : 0); }       // the built-in ones; the user's and the plus
+static double LookH() { return 10 + IconRows() * 38 + 46 + 24; }
+static constexpr double kFormEnds = 2 * kFormPad + 28 + 10 + 44 + 8 + 40;        // the first page without its middle: name above, buttons below
+// the form's height as it will be, whatever is still moving
+static double AddHeight(MenuUi& m) {
+    if (!FormOpen()) return 32;
+    auto& a = m.add;
+    const double room = FormRoom(m);
+    a.midIn.Measure(wf::Size{(float)kFormW, INFINITY});
+    a.base[0] = kFormEnds + a.midIn.DesiredSize().Height - a.lookBox.Height();
+    a.read.MaxHeight(190);
+    a.page[1].Measure(wf::Size{(float)kInnerW, INFINITY});
+    a.base[1] = a.page[1].DesiredSize().Height;
+    if (a.base[1] > room) {                            // the script is what gives way
+        a.read.MaxHeight(std::max(36.0, a.read.DesiredSize().Height - (a.base[1] - room)));
+        a.page[1].Measure(wf::Size{(float)kInnerW, INFINITY});
+        a.base[1] = a.page[1].DesiredSize().Height;
+    }
+    return std::min(room, a.base[g_add.step] + (g_add.step == 0 && g_add.look ? LookH() : 0));
+}
+// Pill and form for this moment: one box at the pad's foot, with the form standing at the foot of the box while that grows round it
+static void PlaceAdd(MenuUi& m, double padTop, double padH) {
+    auto& a = m.add;
+    if (!a.shown) return;
+    // in whole pixels of the screen, as layout rounds them, or what stands still would tremble
+    const auto root = m.stage.XamlRoot();
+    const double px = root ? root.RasterizationScale() : 1;
+    auto whole = [&](double v) { return std::round(v * px) / px; };
+    const double e = a.e.value, h = whole(a.h.value), foot = padTop + padH - kCardPad, look = whole(a.lookE.value * LookH());
+    const double away = std::clamp(1 - e / 0.45, 0.0, 1.0), in = std::clamp((e - 0.4) / 0.6, 0.0, 1.0);
+    Controls::Canvas::SetTop(a.pill, foot - 32);
+    a.pill.Opacity(away);
+    a.lookBox.Height(look);
+    a.lookBox.Opacity(a.lookE.value);
+    a.lookClip.Rect(wf::Rect{0, 0, (float)kInnerW, (float)look});
+    const double r = 16 + 6 * e, mid = std::min(a.base[0] - kFormEnds + look, FormRoom(m) - kFormEnds);
+    for (auto& b : {a.box, a.edge}) {
+        Controls::Canvas::SetTop(b, foot - h);
+        b.Height(h);
+        b.CornerRadius(CornerRadius{r, r, r, r});
+    }
+    a.line.Color(Color{(BYTE)std::lround(255 * 0.14 * e), 255, 255, 255});
+    a.clip.Rect(wf::Rect{0, 0, (float)kInnerW, (float)h});
+    a.mid.Height(std::max(0.0, mid));
+    a.pages.Opacity(in);
+    a.shift.X(a.x.value);
+    const double turn = std::clamp(-a.x.value / kInnerW, 0.0, 1.0);
+    for (int i = 0; i < 2; i++) {
+        Controls::Canvas::SetTop(a.page[i], h - (i ? a.base[1] : kFormEnds + std::max(0.0, mid)));
+        a.page[i].Opacity(std::clamp(1 - 1.7 * (i ? 1 - turn : turn), 0.0, 1.0));
+    }
+}
+static void AddFocus() {
+    if (!g_menu) return;
+    if (g_add.open && g_add.step == 0 && g_add.phase.empty()) g_menu->add.name.Focus(FocusState::Programmatic);
+    else g_menu->host.Focus(FocusState::Programmatic);
+}
+static void AddOpen(const std::wstring& id) {
+    if (!g_menu || !g_connected || !g_scriptsMost || g_add.phase == L"approve") return;
+    g_add = {};
+    if (!id.empty()) {
+        auto* s = ScriptOf(L"s:" + id);
+        if (!s) return;
+        g_add.id = id; g_add.name = s->name; g_add.icon = s->icon; g_add.color = s->color; g_add.admin = s->admin; g_add.ask = s->ask;
+        SendCommand("script load " + Utf8(id));
+    } else if ((int)g_scripts.size() >= g_scriptsMost) return;
+    g_add.open = true;
+    g_menu->trash.clear();
+    RefreshAdd(true);
+    g_menu->add.name.SelectionStart((int)g_add.name.size());
+    AddFocus();
+}
+static void AddClose() {
+    g_add = {};
+    RefreshAdd(true);
+    AddFocus();
+}
+static void AddStep(int n) {
+    if (!g_add.open || !g_add.phase.empty() || n == g_add.step) return;
+    g_add.step = n;
+    g_add.look = g_add.sure = false;
+    g_add.iconError.clear();
+    RefreshAdd(true);
+    AddFocus();
+}
+static void AddBrowse(bool icon = false) {
+    if (!g_connected || !g_add.phase.empty()) return;
+    AllowSetForegroundWindow(ASFW_ANY);
+    SendCommand(icon ? std::string("script icon") : std::string("script pick ") + (g_add.admin ? "1" : "0"));
+    g_add.phase = L"pick";
+    CloseMenu();                                   // it comes back with the file (see ScriptAnswer)
+}
+
+// the icons: ours, then the user's, then a plus for another
+static void FillIcons() {
+    auto& a = g_menu->add;
+    auto kids = a.iconGrid.Children();
+    while (kids.Size() > ARRAYSIZE(kScriptIcons)) kids.RemoveAtEnd();
+    a.icons.resize(std::min(a.icons.size(), (size_t)ARRAYSIZE(kScriptIcons)));
+    a.iconX = nullptr;
+    a.iconGrid.Height(IconRows() * 38);
+    auto put = [&](FrameworkElement const& b, int i) {
+        b.HorizontalAlignment(HorizontalAlignment::Center);
+        b.VerticalAlignment(VerticalAlignment::Top);
+        b.Margin(Thickness{0, (i / 8) * 38.0, 0, 0});
+        Controls::Grid::SetColumn(b, i % 8);
+        kids.Append(b);
+    };
+    auto cell = [](Color bg) {
+        Controls::Border b;
+        SizeRoundButton(b, 36);
+        b.Background(Brush(bg));
+        return b;
+    };
+    auto sign = [](const wchar_t* g, double size, Color c) {
+        Controls::TextBlock t;
+        t.Text(g);
+        t.FontFamily(Media::FontFamily(kIconFont));
+        t.FontSize(size);
+        t.Foreground(Brush(c));
+        t.HorizontalAlignment(HorizontalAlignment::Center);
+        t.VerticalAlignment(VerticalAlignment::Center);
+        t.IsHitTestVisible(false);
+        return t;
+    };
+    int i = (int)ARRAYSIZE(kScriptIcons);
+    if (i > (int)a.icons.size()) {                     // first time
+        for (int n = 0; n < i; n++) {
+            std::wstring k = kScriptIcons[n];
+            auto b = cell(Alpha(cTileOn, 0));
+            b.Child(sign(GlyphOf(k).c_str(), 16, cTextOff));
+            b.Tapped([k](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); g_add.icon = k; g_add.iconError.clear(); RefreshAdd(true); });
+            put(b, n);
+            a.icons.push_back({k, b});
+        }
+    }
+    if (!g_iconsKnown) return;
+    for (auto& icon : g_icons) {
+        std::wstring k = icon.id;
+        auto b = cell(Alpha(cTileOn, 0));
+        Controls::Grid in;
+        auto pic = MakePic(20);
+        pic.HorizontalAlignment(HorizontalAlignment::Center);
+        in.Children().Append(sign(L"", 16, cTextOff));
+        in.Children().Append(pic);
+        b.Child(in);
+        b.Tapped([k](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); g_add.icon = k; g_add.iconError.clear(); RefreshAdd(true); });
+        put(b, i++);
+        a.icons.push_back({k, b});
+    }
+    auto more = cell(cBtn);
+    more.Child(sign(L"\xE710", 12, cTextOff));
+    more.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); if (g_menu && FormOpen()) AddBrowse(true); });
+    put(more, i);
+    // on the picked one, if it is the user's and no button has it: away with it
+    a.iconX = cell(cBtnOver);
+    SizeRoundButton(a.iconX, 16);
+    a.iconX.Child(sign(L"\xE711", 7, cTextOff));
+    a.iconX.Visibility(Visibility::Collapsed);
+    a.iconX.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) {
+        e.Handled(true);
+        if (!g_menu || !FormOpen() || !OwnIcon(g_add.icon)) return;
+        SendCommand("script unicon " + Utf8(g_add.icon));
+        g_add.icon = L"E756";
+        RefreshAdd(true);
+    });
+    kids.Append(a.iconX);
+}
+static void TakeIcons(const JVal& m) {
+    std::vector<IconPic> v;
+    std::wstring ids = m[L"items"].str();
+    for (size_t i = 0; i < ids.size(); i += 10) {
+        std::wstring id = ids.substr(i, 9);
+        const JVal& b = m[L"b"][id.c_str()];
+        if (!OwnIcon(id) || b.t != JVal::Obj) continue;
+        IconPic p{id, b[L"tint"].boolean(), FromBase64(b[L"px"].str())};
+        if (p.px.size() == (size_t)kIconSide * kIconSide * (p.tint ? 1 : 4)) v.push_back(std::move(p));
+    }
+    g_icons = std::move(v);
+    g_iconsKnown = true;
+    if (!g_menu || !g_w) return;
+    FillIcons();
+    RefreshScripts();
+    RefreshAdd(MenuSettled());
+}
+
+// ---- the trash can: the pill, while one of the user's buttons is dragged or was right-clicked in the pad ----
+static bool CanTrash(const std::wstring& key) { auto* s = ScriptOf(key); return s && g_connected && s->phase != L"run"; }
+static void RefreshTrash(bool animate) {
+    if (!g_menu) return;
+    auto& m = *g_menu;
+    auto& a = m.add;
+    if (!m.trash.empty() && !CanTrash(m.trash)) m.trash.clear();
+    const bool on = !FormOpen() && g_add.phase.empty() && (m.trashDrag || !m.trash.empty()), hot = on && (m.trashDrag ? m.trashHot : a.over);
+    const Color ink = hot ? cInk : Rgb(0xff8a83);
+    a.trashGlyph.Foreground(Brush(ink));
+    a.trashText.Foreground(Brush(ink));
+    if (on != (a.trash.Visibility() == Visibility::Visible)) {
+        a.trash.Visibility(on ? Visibility::Visible : Visibility::Collapsed);
+        a.rest.Visibility(on ? Visibility::Collapsed : Visibility::Visible);
+        if (animate) { auto e = on ? a.trash : a.rest; const double to = e.Opacity(); e.Opacity(0); FadeTo(e, to, 180); }
+    }
+    if (g_add.phase.empty() || g_add.phase == L"pick") AnimateColor(a.bg, !on ? (a.over && !g_add.open ? cBtn : cTileOff) : hot ? cFail : Mix(cTileOff, cFail, 0.28), animate ? 140 : 1);
+}
+static void ArmTrash(const std::wstring& key) {        // for 6 s
+    if (!g_menu || (key.empty() && g_menu->trash.empty())) return;
+    auto& m = *g_menu;
+    if (m.trashTimer) m.trashTimer.Stop();
+    m.trash = CanTrash(key) && !FormOpen() ? key : L"";
+    if (!m.trash.empty()) {
+        if (!m.trashTimer) {
+            m.trashTimer = DispatcherTimer();
+            m.trashTimer.Interval(std::chrono::seconds(6));
+            m.trashTimer.Tick([](auto&&, auto&&) { ArmTrash(L""); });
+        }
+        m.trashTimer.Start();
+    }
+    RefreshTrash(true);
+    LayoutMenu(true);
+}
+static void TrashScript(const std::wstring& key) {
+    if (!g_menu || !CanTrash(key)) return;
+    auto& m = *g_menu;
+    if (m.trashTimer) m.trashTimer.Stop();
+    m.trash.clear();
+    SendCommand("script remove " + Utf8(key.substr(2)));
+    for (auto* v : {&m.layout.shown, &m.layout.spare}) v->erase(std::remove(v->begin(), v->end(), key), v->end());
+    g_scripts.erase(std::remove_if(g_scripts.begin(), g_scripts.end(), [&](auto& s) { return key.compare(2, 8, s.id) == 0; }), g_scripts.end());
+    if (auto* s = FindSlot(key)) if (AnimScale() > 0) { s->going = true; s->lift.Set(-20, 200, InOutCubic); }
+    SaveMenuLayout();
+    RefreshAdd(true);
+}
+static void AddSave() {
+    if (!g_connected || !g_add.phase.empty() || g_add.file.empty()) return;
+    if (g_add.admin) AllowSetForegroundWindow(ASFW_ANY);           // Windows asks
+    g_add.error.clear();
+    g_add.refused = false;
+    SendCommand("script save " + Utf8(g_add.id) + "|" + Utf8(g_add.icon) + "|" + Utf8(g_add.color) + "|" + (g_add.admin ? "1|" : "0|") + (g_add.ask ? "1|" : "0|") + Utf8(g_add.name));
+}
+
+// Next, and Add
+static void PaintMain(int i, int ms) {
+    auto& b = g_menu->mainBg[i];
+    const Color c = i == 1 && g_menu->add.saveBadWant ? cFail : cTileOn;
+    if (b) AnimateColor(b, g_menu->mainOver[i] ? Mix(c, Color{255, 255, 255, 255}, 0.25) : c, ms);
+}
+// What Add says. To and from a refusal (red, with a sign that pulses twice) it changes as an action's bar does: out up, in from below.
+static void SaveLooks(AddUi& a) {
+    a.saveNow = a.saveWant;
+    a.saveBad = a.saveBadWant;
+    a.saveText.Text(Tr(a.saveNow));
+    a.saveText.Foreground(a.saveBad ? Brush(cInk) : g_menu->onInk);
+    a.saveWarn.Visibility(a.saveBad ? Visibility::Visible : Visibility::Collapsed);
+}
+static void SaveRoll() {
+    auto& a = g_menu->add;
+    if (a.saveRolls || (a.saveNow == a.saveWant && a.saveBad == a.saveBadWant)) return;
+    if (AnimScale() == 0 || !(a.saveBad || a.saveBadWant)) { SaveLooks(a); return; }
+    a.saveRolls = true;
+    const double wait = a.saveBadWant ? 260 : 0;
+    Anim::Storyboard out;
+    out.Children().Append(DA(a.saveIn, L"Opacity", 1, 0, 150, wait, Anim::EasingMode::EaseIn));
+    out.Children().Append(DA(a.saveY, L"Y", 0, -6, 150, wait, Anim::EasingMode::EaseIn));
+    out.Completed([](auto&&, auto&&) {
+        if (!g_menu) return;
+        SaveLooks(g_menu->add);
+        auto& a = g_menu->add;
+        Anim::Storyboard in;
+        in.Children().Append(DA(a.saveIn, L"Opacity", 0, 1, 170, 0, Anim::EasingMode::EaseOut));
+        in.Children().Append(DA(a.saveY, L"Y", 6, 0, 170, 0, Anim::EasingMode::EaseOut));
+        if (a.saveBad) {
+            Anim::DoubleAnimationUsingKeyFrames k;
+            for (int i = 0; i < 5; i++) {
+                Anim::EasingDoubleKeyFrame f;
+                f.KeyTime(Anim::KeyTimeHelper::FromTimeSpan(std::chrono::milliseconds((int)((170 + 280 * i) * AnimScale()))));
+                f.Value(i % 2 ? 0.4 : 1);
+                Anim::SineEase s;
+                s.EasingMode(Anim::EasingMode::EaseInOut);
+                f.EasingFunction(s);
+                k.KeyFrames().Append(f);
+            }
+            Anim::Storyboard::SetTarget(k, a.saveWarn);
+            Anim::Storyboard::SetTargetProperty(k, L"Opacity");
+            in.Children().Append(k);
+        }
+        in.Completed([](auto&&, auto&&) {
+            if (!g_menu) return;
+            g_menu->add.saveRolls = false;
+            SaveRoll();
+        });
+        in.Begin();
+    });
+    out.Begin();
+}
+
+static void VerifyWait();
+static void RefreshAdd(bool animate) {
+    if (!g_menu) return;
+    auto& m = *g_menu;
+    auto& a = m.add;
+    auto show = [](UIElement const& e, bool on) { e.Visibility(on ? Visibility::Visible : Visibility::Collapsed); };
+    const bool said = g_add.phase == L"approve" || g_add.phase == L"done", form = FormOpen(), fresh = g_add.id.empty();
+    const bool can = g_connected && (g_add.open || (int)g_scripts.size() < g_scriptsMost);
+    a.rest.IsHitTestVisible(!g_add.open && can);
+    a.pill.IsHitTestVisible(!form);
+    a.box.IsHitTestVisible(form);
+    a.name.IsTabStop(form);
+    // what is on the pill changes at once while the pill itself is away
+    const bool soft = animate && a.e.value < 0.5;
+    auto fade = [&](UIElement const& e, double to) { if (soft) FadeTo(e, to, 180); else e.Opacity(to); };
+    fade(a.rest, said ? 0 : can ? 1 : 0.38);
+    if (!said && a.pulse) { a.pulse.Stop(); a.pulse = nullptr; }
+    if (said) {
+        a.sayGlyph.Text(g_add.phase == L"approve" ? L"\xEA18" : L"\xE73E");      // shield | tick
+        a.sayText.Text(Tr(g_add.phase == L"approve" ? L"Approve in Windows" : fresh ? L"Added" : L"Saved"));
+        if (g_add.phase == L"approve" && !a.pulse && AnimScale() > 0) { a.say.Opacity(1); a.pulse = MakePulse(a.say); a.pulse.Begin(); }
+        if (g_add.phase == L"done" && a.pulse) { a.pulse.Stop(); a.pulse = nullptr; }
+    }
+    if (!a.pulse) fade(a.say, said ? 1 : 0);
+    if (said) AnimateColor(a.bg, g_add.phase == L"approve" ? cBurnt : cSilent, soft ? 200 : 1);
+    RefreshTrash(soft);
+
+    if (g_add.open) {
+        a.head[0].Text(fresh ? std::wstring(Tr(L"Add your own")) : g_add.name);
+        a.head[1].Text(!g_add.name.empty() ? g_add.name : fresh ? std::wstring(Tr(L"Add your own")) : g_add.file);
+        a.name.PlaceholderText(Tr(L"Name"));
+        if (std::wstring_view(a.name.Text()) != g_add.name) a.name.Text(g_add.name);
+        const bool own = g_add.color.empty(), plain = own || g_add.color == L"none";
+        const Color c = own ? cTileOn : plain ? cBtn : HexColor(g_add.color);
+        SetIcon(a.glyph, a.pic, g_add.icon, own ? cTextOn : plain ? cTextOff : cInk);
+        a.roundBg.Color(c);
+        a.look.IsHitTestVisible(g_add.look);
+        if (a.iconX) a.iconX.Visibility(Visibility::Collapsed);
+        for (auto& [k, b] : a.icons) {
+            bool on = k == g_add.icon;
+            b.Background(Brush(on ? cTileOn : Alpha(cTileOn, 0)));
+            const Color ink = on ? cTextOn : cTextOff;
+            if (auto t = b.Child().try_as<Controls::TextBlock>()) { t.Foreground(Brush(ink)); continue; }
+            auto in = b.Child().as<Controls::Grid>().Children();
+            SetIcon(in.GetAt(0).as<Controls::TextBlock>(), in.GetAt(1).as<Controls::Image>(), k, ink);
+            if (!on || !a.iconX || std::any_of(g_scripts.begin(), g_scripts.end(), [&](auto& s) { return s.icon == k; })) continue;
+            a.iconX.Visibility(Visibility::Visible);
+            a.iconX.HorizontalAlignment(HorizontalAlignment::Center);
+            a.iconX.VerticalAlignment(VerticalAlignment::Top);
+            a.iconX.Margin(Thickness{26, b.Margin().Top - 2, 0, 0});
+            Controls::Grid::SetColumn(a.iconX, Controls::Grid::GetColumn(b));
+        }
+        show(a.iconError, !g_add.iconError.empty());
+        a.iconError.Text(Tr(g_add.iconError));
+        for (auto& [k, b] : a.colors) b.BorderBrush(Brush(k == g_add.color ? cTextOff : Alpha(cTextOff, 0)));
+        double at = plain ? -1 : PastelAt(c);
+        for (auto k : kScriptColors) if (g_add.color == k) at = -1;       // that one has its own dot
+        a.knob.Opacity(at < 0 ? 0 : 1);
+        if (at >= 0) { a.knob.Margin(Thickness{at * (kFormW - 24) + 2, 0, 0, 0}); a.knob.Fill(Brush(c)); }
+        SetSwitch(a.admin, g_add.admin, animate);
+        SetSwitch(a.ask, g_add.ask, animate);
+        auto* now = fresh ? nullptr : ScriptOf(L"s:" + g_add.id);
+        bool busy = now && now->phase == L"run";
+        show(a.remove, !fresh);
+        a.remove.Opacity(busy ? 0.38 : 1);
+        a.remove.IsHitTestVisible(!busy);
+        a.removeText.Text(Tr(g_add.sure ? L"Confirm?" : L"Remove"));
+        a.nextText.Text(Tr(fresh && g_add.file.empty() ? L"Choose a script" : L"Next"));
+        const bool have = !g_add.file.empty();
+        show(a.drop, !have);
+        show(a.fileRow, have);
+        show(a.read, have);
+        show(a.save, have);
+        show(a.full, have && g_add.admin);
+        a.types.Text(g_add.admin ? L".ps1  .cmd  .bat" : L".ps1  .cmd  .bat  .exe  .lnk");
+        a.file.Text(g_add.file);
+        if (std::wstring_view(a.script.Text()) != g_add.text) { a.script.Text(g_add.text); a.read.ChangeView(nullptr, 0.0, nullptr, true); }
+        const bool was = a.saveBadWant;
+        const wchar_t* usual = fresh ? L"Add" : L"Save";
+        a.saveWant = g_add.refused ? L"Authentication failed" : g_add.again ? L"Try again" : usual;
+        a.saveBadWant = g_add.refused;
+        if (a.saveBadWant && !a.saveBad && !a.saveRolls && AnimScale() > 0) { a.saveNow = usual; a.saveText.Text(Tr(usual)); }        // what it turns red from
+        if (was != a.saveBadWant) PaintMain(1, 260);
+        SaveRoll();
+        show(a.error, !g_add.error.empty());
+        a.error.Text(Tr(g_add.error));
+    }
+    LayoutMenu(animate);
+}
+
+// the helper's answers: a file was picked (or not), Windows is asking, the button was saved (or not)
+static void ScriptAnswer(const JVal& m) {
+    if (!g_add.open) return;
+    std::wstring what = m[L"what"].str(), error = m[L"error"].str();
+    bool back = false;
+    if (what == L"file") {
+        if (g_add.phase == L"pick") { back = true; g_add.phase.clear(); g_add.step = 1; }
+        if (!m[L"cancelled"].boolean()) {
+            g_add.error = error;
+            if (error.empty()) { g_add.file = m[L"file"].str(); g_add.text = m[L"text"].str(); while (!g_add.text.empty() && g_add.text.back() == L'\n') g_add.text.pop_back(); g_add.program = m[L"program"].boolean(); }
+        }
+    } else if (what == L"icon") {
+        if (g_add.phase == L"pick") { back = true; g_add.phase.clear(); }
+        g_add.step = 0;
+        g_add.look = true;
+        g_add.iconError = error;
+        if (OwnIcon(m[L"icon"].str())) g_add.icon = m[L"icon"].str();
+    } else if (what == L"approve") g_add.phase = L"approve";
+    else if (what == L"saved") {
+        back = true;
+        g_add.refused = g_add.again = error == L"Not approved";
+        g_add.error = g_add.refused ? L"" : error;
+        g_add.phase = error.empty() ? L"done" : L"";
+        g_add.step = 1;
+    }
+    VerifyWait();
+    bool was = true;                                   // else it comes in as it is, with the pad
+    if (back) {
+        was = MenuIsOpen() && g_menu->editing;
+        if (!MenuIsOpen()) OpenMenu();
+        if (!g_menu) return;
+        SetEditing(true);
+        if (g_add.refused) {
+            auto& t = g_menu->add.refusedTimer;
+            if (!t) {
+                t = DispatcherTimer();
+                t.Interval(std::chrono::seconds(3));
+                t.Tick([](auto&&, auto&&) {
+                    if (!g_menu) return;
+                    g_menu->add.refusedTimer.Stop();
+                    g_add.refused = false;
+                    RefreshAdd(true);
+                });
+            }
+            t.Stop();
+            t.Start();
+        }
+        if (g_add.phase == L"done") {
+            auto& t = g_menu->add.timer;
+            if (!t) {
+                t = DispatcherTimer();
+                t.Interval(std::chrono::milliseconds(1400));
+                t.Tick([](auto&&, auto&&) {
+                    if (!g_menu) return;
+                    g_menu->add.timer.Stop();
+                    if (g_add.phase == L"done") AddClose();
+                });
+            }
+            t.Stop();
+            t.Start();
+        }
+    }
+    RefreshAdd(was);
+}
+
+static void BuildAdd(MenuUi& m) {
+    auto& a = m.add;
+    a.pill = Controls::Border();
+    a.pill.Width(kInnerW);
+    a.pill.Height(32);
+    a.pill.CornerRadius(CornerRadius{16, 16, 16, 16});
+    a.pill.Background(Brush(Color{0, 0, 0, 0}));       // the box under it has the colour
+    a.bg = Brush(cTileOff);
+    a.line = Brush(Color{0, 0, 0, 0});
+    a.edge = Controls::Border();
+    a.edge.Width(kInnerW);
+    a.edge.BorderThickness(Thickness{1, 1, 1, 1});
+    a.edge.BorderBrush(a.line);
+    a.edge.IsHitTestVisible(false);
+    Controls::Grid all;
+    a.pill.Child(all);
+    a.pill.PointerEntered([](auto&&, auto&&) { if (g_menu) { g_menu->add.over = true; RefreshTrash(true); } });
+    a.pill.PointerExited([](auto&&, auto&&) { if (g_menu) { g_menu->add.over = false; RefreshTrash(true); } });
+    a.box = Controls::Border();
+    a.box.Width(kInnerW);
+    a.box.Background(a.bg);
+    a.clip = Media::RectangleGeometry();
+    a.box.Clip(a.clip);
+    a.h.Jump(32);
+    a.box.PointerWheelChanged([](auto&&, Input::PointerRoutedEventArgs const& e) {
+        if (int d = SwipeDir(e)) AddStep(d > 0 ? 1 : 0);
+        e.Handled(true);                               // the items behind it stay where they are
+    });
+
+    auto glyph = [](const wchar_t* g, double size, Color c) {
+        Controls::TextBlock t;
+        t.Text(g);
+        t.FontFamily(Media::FontFamily(kIconFont));
+        t.FontSize(size);
+        t.Foreground(Brush(c));
+        t.HorizontalAlignment(HorizontalAlignment::Center);
+        t.VerticalAlignment(VerticalAlignment::Center);
+        t.IsHitTestVisible(false);
+        return t;
+    };
+    auto button = [](double w, double h, Color base, Color over, UIElement const& child, std::function<void()> tap) {
+        Controls::Border b;
+        if (w > 0) b.Width(w);
+        b.Height(h);
+        b.CornerRadius(CornerRadius{h / 2, h / 2, h / 2, h / 2});
+        auto bg = Brush(base);
+        b.Background(bg);
+        b.Child(child);
+        b.PointerEntered([bg, over](auto&&, auto&&) { AnimateColor(bg, over, 140); });
+        b.PointerExited([bg, base](auto&&, auto&&) { AnimateColor(bg, base, 140); });
+        b.Tapped([tap](auto&&, Input::TappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (g_menu && g_add.open && g_add.phase.empty()) tap();
+        });
+        return b;
+    };
+    auto mainButton = [](int i, UIElement const& child, std::function<void()> tap) {
+        Controls::Border b;
+        b.Height(40);
+        b.CornerRadius(CornerRadius{20, 20, 20, 20});
+        g_menu->mainBg[i] = Brush(cTileOn);
+        b.Background(g_menu->mainBg[i]);
+        b.Child(child);
+        b.PointerEntered([i](auto&&, auto&&) { if (g_menu) { g_menu->mainOver[i] = true; PaintMain(i, 140); } });
+        b.PointerExited([i](auto&&, auto&&) { if (g_menu) { g_menu->mainOver[i] = false; PaintMain(i, 140); } });
+        b.Tapped([tap](auto&&, Input::TappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (g_menu && g_add.open && g_add.phase.empty()) tap();
+        });
+        return b;
+    };
+    auto centred = [](double size, Color c) {
+        auto t = MenuText(size, 600, c);
+        t.HorizontalAlignment(HorizontalAlignment::Center);
+        t.VerticalAlignment(VerticalAlignment::Center);
+        t.Margin(Thickness{12, 0, 12, 0});
+        return t;
+    };
+    auto columns = [](Controls::Grid const& g, std::initializer_list<double> w) {      // 0: what is left, -1: as wide as it is
+        for (double x : w) {
+            Controls::ColumnDefinition cd;
+            cd.Width(x > 0 ? GridLengthHelper::FromPixels(x) : x < 0 ? GridLengthHelper::Auto() : GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+            g.ColumnDefinitions().Append(cd);
+        }
+    };
+
+    // the pill
+    a.rest = Controls::Grid();
+    a.rest.Height(32);
+    a.rest.VerticalAlignment(VerticalAlignment::Top);
+    a.rest.Background(Brush(Color{0, 0, 0, 0}));
+    auto plus = glyph(L"\xE710", 12, cTextOff), chev = glyph(L"\xE70E", 10, cSubOff);
+    plus.HorizontalAlignment(HorizontalAlignment::Left);
+    plus.Margin(Thickness{15, 0, 0, 0});
+    chev.HorizontalAlignment(HorizontalAlignment::Right);
+    chev.Margin(Thickness{0, 0, 15, 0});
+    auto t = MenuText(13, 600, cTextOff);
+    Say(t, L"Add your own");
+    t.VerticalAlignment(VerticalAlignment::Center);
+    t.Margin(Thickness{38, 0, 34, 0});
+    for (auto& e : {plus, chev, t}) a.rest.Children().Append(e);
+    a.rest.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) {
+        e.Handled(true);
+        if (g_menu && g_menu->editing && !g_add.open) AddOpen(L"");
+    });
+    // the trash can it is while one of the user's buttons may go
+    a.trash = Controls::Grid();
+    a.trash.Background(Brush(Color{0, 0, 0, 0}));
+    a.trash.Visibility(Visibility::Collapsed);
+    Controls::StackPanel can;
+    can.Orientation(Controls::Orientation::Horizontal);
+    can.HorizontalAlignment(HorizontalAlignment::Center);
+    a.trashGlyph = glyph(L"\xE74D", 14, cTextOff);
+    a.trashText = MenuText(13, 600, cTextOff);
+    Say(a.trashText, L"Remove");
+    a.trashText.VerticalAlignment(VerticalAlignment::Center);
+    a.trashText.Margin(Thickness{9, 0, 0, 0});
+    can.Children().Append(a.trashGlyph);
+    can.Children().Append(a.trashText);
+    a.trash.Children().Append(can);
+    a.trash.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) {
+        e.Handled(true);
+        if (g_menu && !g_menu->trash.empty()) TrashScript(std::wstring(g_menu->trash));
+    });
+    // what it says while Windows asks, and when it is done
+    a.say = Controls::StackPanel();
+    a.say.Orientation(Controls::Orientation::Horizontal);
+    a.say.HorizontalAlignment(HorizontalAlignment::Center);
+    a.say.VerticalAlignment(VerticalAlignment::Center);
+    a.sayGlyph = glyph(L"", 14, cInk);
+    a.sayText = MenuText(13, 600, cInk);
+    a.sayText.VerticalAlignment(VerticalAlignment::Center);
+    a.sayText.Margin(Thickness{8, 0, 0, 0});
+    a.say.Children().Append(a.sayGlyph);
+    a.say.Children().Append(a.sayText);
+    a.say.Opacity(0);
+
+    a.pages = Controls::Canvas();
+    a.pages.Width(kInnerW);
+    a.pages.HorizontalAlignment(HorizontalAlignment::Left);
+    a.pages.VerticalAlignment(VerticalAlignment::Top);
+    a.pages.Opacity(0);
+    a.shift = Media::TranslateTransform();
+    a.pages.RenderTransform(a.shift);
+    for (int i = 0; i < 2; i++) {
+        a.page[i] = Controls::StackPanel();
+        a.page[i].Width(kInnerW);
+        a.page[i].Padding(Thickness{kFormPad, kFormPad, kFormPad, kFormPad});
+        Controls::Canvas::SetLeft(a.page[i], i * kInnerW);
+        a.pages.Children().Append(a.page[i]);
+        // its name, and the way out: a cross on the first, back on the second
+        Controls::Grid row;
+        row.Height(28);
+        row.Margin(Thickness{0, 0, 0, 10});
+        a.head[i] = MenuText(15, 600, cTextOff);
+        a.head[i].VerticalAlignment(VerticalAlignment::Center);
+        a.head[i].Margin(i ? Thickness{38, 0, 6, 0} : Thickness{6, 0, 38, 0});
+        auto b = button(28, 28, cBtn, cBtnOver, glyph(i ? L"\xE76B" : L"\xE711", 11, cTextOff), [i] { if (i) AddStep(0); else AddClose(); });
+        b.HorizontalAlignment(i ? HorizontalAlignment::Left : HorizontalAlignment::Right);
+        row.Children().Append(a.head[i]);
+        row.Children().Append(b);
+        a.page[i].Children().Append(row);
+    }
+    auto one = a.page[0].Children(), two = a.page[1].Children();
+
+    // ---- what it is like: the round button (icon and colour) and the name
+    Controls::Grid name;
+    columns(name, {52, 0});
+    a.glyph = glyph(L"", 18, cTextOff);
+    Controls::Border round;
+    SizeRoundButton(round, 44);
+    round.HorizontalAlignment(HorizontalAlignment::Left);
+    a.roundBg = Brush(cBtn);
+    round.Background(a.roundBg);
+    Controls::Grid in;
+    a.pic = MakePic(22);
+    a.pic.HorizontalAlignment(HorizontalAlignment::Center);
+    in.Children().Append(a.glyph);
+    in.Children().Append(a.pic);
+    round.Child(in);
+    a.round = round;                                   // (a handler that holds its own element keeps both for good)
+    round.PointerEntered([](auto&&, auto&&) { if (g_menu) FadeTo(g_menu->add.round, 0.86); });
+    round.PointerExited([](auto&&, auto&&) { if (g_menu) FadeTo(g_menu->add.round, 1); });
+    round.Tapped([](auto&&, Input::TappedRoutedEventArgs const& e) {
+        e.Handled(true);
+        g_add.look = !g_add.look;
+        g_add.iconError.clear();
+        RefreshAdd(true);
+    });
+    name.Children().Append(round);
+    a.name = MakeInput(44, 14, 24);
+    a.name.Background(Brush(cField));
+    a.name.TextChanged([](wf::IInspectable const& o, auto&&) {
+        if (!g_menu || !g_add.open) return;
+        g_add.name = o.as<Controls::TextBox>().Text();
+        if (!g_add.name.empty()) g_menu->add.head[1].Text(g_add.name);
+    });
+    Controls::Grid::SetColumn(a.name, 1);
+    name.Children().Append(a.name);
+    one.Append(name);
+    a.midIn = Controls::StackPanel();
+    a.mid = Controls::ScrollViewer();
+    a.mid.ZoomMode(Controls::ZoomMode::Disabled);
+    a.mid.HorizontalScrollMode(Controls::ScrollMode::Disabled);
+    a.mid.VerticalScrollBarVisibility(Controls::ScrollBarVisibility::Auto);
+    a.mid.Content(a.midIn);
+    one.Append(a.mid);
+    auto middle = a.midIn.Children();
+
+    a.look = Controls::StackPanel();
+    a.look.Margin(Thickness{0, 10, 0, 0});
+    a.look.VerticalAlignment(VerticalAlignment::Top);
+    a.iconGrid = Controls::Grid();
+    columns(a.iconGrid, {0, 0, 0, 0, 0, 0, 0, 0});
+    FillIcons();
+    a.look.Children().Append(a.iconGrid);
+    Controls::Grid colors;
+    columns(colors, {0, 0, 0, 0, 0, 0, 0, 0});
+    colors.Margin(Thickness{0, 6, 0, 8});
+    for (int i = 0; i < (int)ARRAYSIZE(kScriptColors); i++) {
+        std::wstring k = kScriptColors[i];
+        Controls::Border b;                            // the dot, in a ring when it is the one
+        SizeRoundButton(b, 32);
+        b.HorizontalAlignment(HorizontalAlignment::Center);
+        b.BorderThickness(Thickness{2, 2, 2, 2});
+        b.Background(Brush(Color{0, 0, 0, 0}));
+        Shapes::Ellipse d;
+        d.Width(22);
+        d.Height(22);
+        d.Fill(k.empty() ? m.onFill : Brush(k == L"none" ? cBtnOver : HexColor(k)));
+        b.Child(d);
+        b.Tapped([k](auto&&, Input::TappedRoutedEventArgs const& e) { e.Handled(true); g_add.color = k; RefreshAdd(true); });
+        Controls::Grid::SetColumn(b, i);
+        colors.Children().Append(b);
+        a.colors.push_back({k, b});
+    }
+    a.look.Children().Append(colors);
+    a.hue = Controls::Border();
+    a.hue.Height(24);
+    a.hue.CornerRadius(CornerRadius{12, 12, 12, 12});
+    Media::LinearGradientBrush rainbow;
+    rainbow.StartPoint(wf::Point{0, 0});
+    rainbow.EndPoint(wf::Point{1, 0});
+    for (int i = 0; i <= 12; i++) {
+        Media::GradientStop s;
+        s.Offset((12 + i / 12.0 * (kFormW - 24)) / kFormW);
+        s.Color(Pastel(i / 12.0));
+        rainbow.GradientStops().Append(s);
+    }
+    a.hue.Background(rainbow);
+    a.knob = Shapes::Ellipse();
+    a.knob.Width(20);
+    a.knob.Height(20);
+    a.knob.Stroke(Brush(cInk));
+    a.knob.StrokeThickness(2.5);
+    a.knob.HorizontalAlignment(HorizontalAlignment::Left);
+    a.knob.IsHitTestVisible(false);
+    a.hue.Child(a.knob);
+    auto slide = [](Input::PointerRoutedEventArgs const& e) {
+        double x = e.GetCurrentPoint(g_menu->add.hue).Position().X;
+        Color c = Pastel(std::clamp((x - 12) / (kFormW - 24), 0.0, 0.995));
+        wchar_t hex[8];
+        swprintf(hex, 8, L"%02x%02x%02x", c.R, c.G, c.B);
+        g_add.color = hex;
+        RefreshAdd(false);
+    };
+    a.hue.PointerPressed([slide](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
+        e.Handled(true);
+        if (!g_menu || !o.as<UIElement>().CapturePointer(e.Pointer())) return;
+        g_menu->add.dragHue = true;
+        slide(e);
+    });
+    a.hue.PointerMoved([slide](auto&&, Input::PointerRoutedEventArgs const& e) { if (g_menu && g_menu->add.dragHue) { e.Handled(true); slide(e); } });
+    a.hue.PointerReleased([](wf::IInspectable const& o, Input::PointerRoutedEventArgs const& e) {
+        e.Handled(true);
+        if (g_menu) g_menu->add.dragHue = false;
+        o.as<UIElement>().ReleasePointerCapture(e.Pointer());
+    });
+    a.hue.PointerCaptureLost([](auto&&, auto&&) { if (g_menu) g_menu->add.dragHue = false; });
+    a.look.Children().Append(a.hue);
+    // it opens between the name and the switches as tall as lookE says; a canvas, so that it isn't squeezed meanwhile
+    a.lookBox = Controls::Grid();
+    a.lookBox.Height(0);
+    a.lookClip = Media::RectangleGeometry();
+    a.lookBox.Clip(a.lookClip);
+    Controls::Canvas hold;
+    a.look.Width(kFormW);
+    hold.Children().Append(a.look);
+    a.lookBox.Children().Append(hold);
+    middle.Append(a.lookBox);
+    a.iconError = MenuText(12, 500, Rgb(0xff7a72));
+    a.iconError.Margin(Thickness{6, 10, 6, 0});
+    a.iconError.Visibility(Visibility::Collapsed);
+    middle.Append(a.iconError);
+
+    for (int i = 0; i < 2; i++) {
+        auto& w = i ? a.ask : a.admin;
+        Controls::Grid row;
+        row.Height(42);
+        row.Background(Brush(Color{0, 0, 0, 0}));
+        if (!i) row.Margin(Thickness{0, 6, 0, 0});
+        auto t = MenuText(13, 600, cTextOff);
+        Say(t, i ? L"Ask before running" : L"Run as admin");
+        t.VerticalAlignment(VerticalAlignment::Center);
+        t.Margin(Thickness{6, 0, 60, 0});
+        row.Children().Append(t);
+        AddTrack(w, row, 4);
+        row.Tapped([i](auto&&, Input::TappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            (i ? g_add.ask : g_add.admin) ^= true;
+            RefreshAdd(true);
+        });
+        w.on = true;
+        SetSwitch(w, false, false);
+        middle.Append(row);
+    }
+    Controls::Grid acts;
+    columns(acts, {-1, 0});
+    acts.Margin(Thickness{0, 8, 0, 0});
+    a.removeText = centred(13, cTextOff);
+    a.removeText.Margin(Thickness{20, 0, 20, 0});
+    a.remove = button(0, 40, cBtn, cBtnOver, a.removeText, [] {
+        if (!g_add.sure) { g_add.sure = true; RefreshAdd(true); return; }
+        SendCommand("script remove " + Utf8(g_add.id));
+        AddClose();
+    });
+    a.remove.Margin(Thickness{0, 0, 8, 0});
+    a.nextText = centred(13, cTextOn);
+    a.nextText.Foreground(m.onInk);
+    auto next = mainButton(0, a.nextText, [] { AddStep(1); });
+    Controls::Grid::SetColumn(next, 1);
+    acts.Children().Append(a.remove);
+    acts.Children().Append(next);
+    one.Append(acts);
+
+    // ---- the script: to be picked, or here to be read
+    Controls::StackPanel pick;
+    pick.VerticalAlignment(VerticalAlignment::Center);
+    auto browse = centred(13, cTextOff);
+    Say(browse, L"Browse");
+    browse.Margin(Thickness{12, 6, 12, 3});
+    a.types = centred(12, cSubOff);
+    a.types.FontWeight(winrt::Windows::UI::Text::FontWeight{400});
+    pick.Children().Append(glyph(L"\xE8E5", 20, cTextOff));
+    pick.Children().Append(browse);
+    pick.Children().Append(a.types);
+    a.drop = button(0, 104, cField, cBtn, pick, [] { AddBrowse(); });
+    a.drop.CornerRadius(CornerRadius{20, 20, 20, 20});
+    two.Append(a.drop);
+    a.fileRow = Controls::Grid();
+    columns(a.fileRow, {0, -1});
+    a.fileRow.Height(28);
+    a.fileRow.Margin(Thickness{6, 0, 0, 8});
+    a.file = MenuText(13, 500, cTextOff);
+    a.file.VerticalAlignment(VerticalAlignment::Center);
+    a.file.Margin(Thickness{0, 0, 10, 0});
+    auto change = centred(12, cTextOff);
+    Say(change, L"Change");
+    auto other = button(0, 28, cBtn, cBtnOver, change, [] { AddBrowse(); });
+    Controls::Grid::SetColumn(other, 1);
+    a.fileRow.Children().Append(a.file);
+    a.fileRow.Children().Append(other);
+    two.Append(a.fileRow);
+    a.script = Controls::TextBlock();
+    a.script.FontFamily(Media::FontFamily(L"Cascadia Mono, Consolas"));
+    a.script.Tag(winrt::box_value(1));                 // keeps its font (see ApplyFont)
+    a.script.FontSize(12);
+    a.script.LineHeight(17);
+    a.script.Foreground(Brush(Rgb(0xd9d4dc)));
+    a.script.TextWrapping(TextWrapping::Wrap);
+    a.script.Margin(Thickness{14, 10, 14, 10});
+    a.read = Controls::ScrollViewer();
+    a.read.Background(Brush(Rgb(0x121114)));
+    a.read.CornerRadius(CornerRadius{16, 16, 16, 16});
+    a.read.MaxHeight(190);
+    a.read.ZoomMode(Controls::ZoomMode::Disabled);
+    a.read.HorizontalScrollMode(Controls::ScrollMode::Disabled);
+    a.read.VerticalScrollBarVisibility(Controls::ScrollBarVisibility::Auto);
+    a.read.Content(a.script);
+    two.Append(a.read);
+    a.full = Controls::StackPanel();
+    a.full.Orientation(Controls::Orientation::Horizontal);
+    a.full.Margin(Thickness{6, 10, 6, 0});
+    auto warn = glyph(L"\xE7BA", 13, Rgb(0xf0b46a));
+    auto full = MenuText(12, 500, Rgb(0xf0b46a));
+    Say(full, L"Full access to this PC");
+    full.Margin(Thickness{8, 0, 0, 0});
+    a.full.Children().Append(warn);
+    a.full.Children().Append(full);
+    two.Append(a.full);
+    a.error = MenuText(12, 500, Rgb(0xff7a72));
+    a.error.TextWrapping(TextWrapping::Wrap);
+    a.error.Margin(Thickness{6, 10, 6, 0});
+    two.Append(a.error);
+    a.saveText = MenuText(13, 600, cTextOn);
+    a.saveText.VerticalAlignment(VerticalAlignment::Center);
+    a.saveText.Foreground(m.onInk);
+    a.saveWarn = glyph(L"\xE7BA", 14, cInk);
+    a.saveWarn.Margin(Thickness{0, 0, 8, 0});
+    a.saveWarn.Visibility(Visibility::Collapsed);
+    a.saveIn = Controls::StackPanel();
+    a.saveIn.Orientation(Controls::Orientation::Horizontal);
+    a.saveIn.HorizontalAlignment(HorizontalAlignment::Center);
+    a.saveIn.VerticalAlignment(VerticalAlignment::Center);
+    a.saveY = Media::TranslateTransform();
+    a.saveIn.RenderTransform(a.saveY);
+    a.saveIn.Children().Append(a.saveWarn);
+    a.saveIn.Children().Append(a.saveText);
+    a.save = mainButton(1, a.saveIn, [] { AddSave(); });
+    a.save.Margin(Thickness{0, 12, 0, 0});
+    two.Append(a.save);
+
+    all.Children().Append(a.rest);
+    all.Children().Append(a.trash);
+    all.Children().Append(a.say);
+    a.say.IsHitTestVisible(false);
+    a.box.Child(a.pages);
+    m.padGroup.Children().Append(a.box);
+    m.padGroup.Children().Append(a.edge);
+    m.padGroup.Children().Append(a.pill);
+}
+
+// ---- their tiles ----
+static void ArmScript(const std::wstring& key) {       // "Confirm?" or "Stop?" for 4 s
+    if (!g_menu) return;
+    auto& m = *g_menu;
+    if (m.armTimer) m.armTimer.Stop();
+    if (m.armed == key) return;
+    m.armed = key;
+    if (!key.empty()) {
+        if (!m.armTimer) {
+            m.armTimer = DispatcherTimer();
+            m.armTimer.Interval(std::chrono::seconds(4));
+            m.armTimer.Tick([](auto&&, auto&&) { ArmScript(L""); });
+        }
+        m.armTimer.Start();
+    }
+    RefreshScripts();
+}
+static void TapScript(const std::wstring& key) {
+    auto* s = ScriptOf(key);
+    if (!s || !g_menu || !g_connected || s->phase == L"done") return;
+    std::string id = Utf8(s->id);
+    bool run = s->phase == L"run";
+    if (s->phase == L"failed") {                       // what it said
+        AllowSetForegroundWindow(ASFW_ANY);
+        SendCommand("script log " + id);
+        CloseMenu();
+        return;
+    }
+    if ((run || s->ask) && g_menu->armed != key) { ArmScript(key); return; }
+    ArmScript(L"");
+    AllowSetForegroundWindow(ASFW_ANY);                // what it opens may come to the front
+    SendCommand((run ? "script stop " : "script run ") + id);
+}
+static void RefreshScripts() {
+    if (!g_menu) return;
+    auto& m = *g_menu;
+    for (auto& [key, tile] : m.own) {
+        auto* s = ScriptOf(key);
+        auto* slot = FindSlot(key);
+        if (!s || !slot) { SetTilePulse(*tile, false); continue; }
+        auto& t = *tile;
+        auto word = [](Controls::TextBlock const& b, const std::wstring& w) { if (std::wstring_view(b.Text()) != w) b.Text(w); };
+        word(t.title, s->name);
+        word(slot->entryName, s->name);
+        SetIcon(slot->entryIcon, slot->entryPic, s->icon, cTextOff);
+        word(slot->entryLine->text, s->file);
+        const bool run = s->phase == L"run", bad = s->phase == L"failed" || s->phase == L"gone", armed = m.armed == key;
+        const bool plain = s->color.empty() || s->color == L"none", lit = plain && (s->color.empty() || run || s->phase == L"done");
+        const Color bg = bad ? cFail : lit ? cTileOn : plain ? cTileOff : HexColor(s->color), ink = bad ? cInk : lit ? cTextOn : plain ? cTextOff : cInk;
+        PaintTile(t, bg, ink, lit || bad || !plain ? Alpha(ink, 0.8) : cSubOff, g_connected,
+                  armed ? Tr(run ? L"Stop?" : L"Confirm?") : run ? Tr(L"Running\u2026") : s->phase == L"done" ? Tr(L"Done") : s->phase == L"gone" ? Tr(L"File not found")
+                  : bad ? std::wstring(Tr(L"Failed")) + L" \u00B7 " + Tr(L"Show log") : std::wstring(Tr(s->admin ? L"Run as admin" : L"Run")));
+        SetIcon(t.icon, t.pic, s->icon, ink);
+        SetTilePulse(t, g_connected && (run || armed));
+    }
+}
+
+// what to draw as an item: icon, name, what it does; and its live self
+static void AddSlot(MenuUi& m, const std::wstring& key, const wchar_t* icon, const wchar_t* title, const wchar_t* desc);
+
+// tiles for all of them, and none for those that are gone. A new one goes last on the card, or in the pad when that is full
+static void SyncScripts() {
+    if (!g_menu || !g_scriptsMost) return;
+    auto& m = *g_menu;
+    auto& l = m.layout;
+    std::wstring was = FormatLayout(l);
+    for (auto& s : g_scripts) {
+        std::wstring key = L"s:" + s.id;
+        bool fresh = !HasKey(l.shown, key) && !HasKey(l.spare, key);
+        if (fresh) {
+            MenuLayout before = l;
+            l.shown.push_back(key);
+            if (!Roomy(l, before, m.batAvail, false)) { l = before; l.spare.push_back(key); }
+        }
+        if (m.own.count(key)) continue;
+        auto& t = *(m.own[key] = std::make_unique<TileUi>());
+        t = MakeTile(L"", nullptr, [key] { TapScript(key); });
+        t.pic = MakePic(20);
+        t.pic.Margin(Thickness{-1, 0, 11, 0});
+        t.tile.Child().as<Controls::Grid>().Children().Append(t.pic);
+        WireTile(t);
+        m.scrollers.push_back(t.titleS);
+        m.scrollers.push_back(t.subS);
+        AddSlot(m, key, L"", nullptr, nullptr);
+        auto* slot = FindSlot(key);
+        ApplySlotWidth(*slot);
+        if (fresh && m.editing) {                      // it comes out of the pill it was made in
+            const auto from = ToCard(m, {(float)(PadLeft(m) + kCardPad), (float)(PadTopY(m) + PadH(m) - kCardPad - 44)});
+            slot->side[0].x.Jump(from.X - m.cardX - kCardPad);
+            slot->side[0].y.Jump(ItemsBottom(m) - from.Y);
+        }
+    }
+    if (!g_dev.sim)                                    // a simulated laptop has its own: the real ones keep their places
+        for (auto* v : {&l.shown, &l.spare}) v->erase(std::remove_if(v->begin(), v->end(), [](auto& k) { return ScriptKey(k) && !ScriptOf(k); }), v->end());
+    if (FormatLayout(l) != was) SaveMenuLayout();
+}
+
+static void TakeScripts(const JVal& m) {
+    std::vector<ScriptInfo> v;
+    std::wstring ids = m[L"items"].str();
+    for (size_t i = 0; i < ids.size(); i += 9) {
+        std::wstring id = ids.substr(i, 8);
+        const JVal& b = m[L"b"][id.c_str()];
+        if (!ScriptKey(L"s:" + id) || b.t != JVal::Obj) continue;
+        ScriptInfo s{id, b[L"name"].str(), b[L"icon"].str(), b[L"color"].str(), b[L"file"].str(), b[L"phase"].str(), b[L"admin"].boolean(), b[L"ask"].boolean()};
+        if (g_menu && g_menu->armed == L"s:" + id) if (auto* old = ScriptOf(L"s:" + id)) if (old->phase != s.phase) ArmScript(L"");
+        v.push_back(s);
+    }
+    g_scripts = v;
+    g_scriptsMost = (int)m[L"most"].num(0);
+    if (!g_menu || !g_w) return;
+    SyncScripts();
+    RefreshScripts();
+    RefreshAdd(MenuSettled());
+}
+
 // ---- building it ----
 struct EntryInfo { const wchar_t* key; const wchar_t* icon; const wchar_t* title; const wchar_t* desc; };
 static const EntryInfo kEntries[] = {
@@ -7735,6 +9969,106 @@ static const EntryInfo kEntries[] = {
     {L"upd", L"\xE896", L"Updates", L"App and Windows updates"},
     {L"gh", L"\xE8A7", L"G-Helper", L"Open G-Helper\u2019s window"},
 };
+
+static void AddSlot(MenuUi& m, const std::wstring& key, const wchar_t* icon, const wchar_t* title, const wchar_t* desc) {
+    auto s = std::make_unique<MenuSlot>();
+    s->key = key;
+    double h = KeyH(s->key), r = h / 2;
+    FrameworkElement live{nullptr};
+    if (s->key == L"gpu") s->pill = &m.gpu;
+    else if (s->key == L"prof") s->pill = &m.prof;
+    else if (s->key == L"health") s->bar = &m.health;
+    else if (s->key == L"power") s->bar = &m.power;
+    else if (s->key == L"upd") s->bar = &m.upd;
+    else if (auto own = m.own.find(key); own != m.own.end()) s->tile = own->second.get();
+    else s->tile = s->key == L"kb" ? &m.kb : s->key == L"flash" ? &m.flash : s->key == L"opt" ? &m.opt : s->key == L"fn" ? &m.fn : &m.gh;
+    live = s->pill ? s->pill->pill : s->bar ? s->bar->pill : s->tile->tile;
+
+    // the entry: icon, name, what it does
+    Controls::Border look;
+    look.CornerRadius(CornerRadius{28, 28, 28, 28});
+    look.Background(Brush(cTileOff));
+    Controls::Grid row;
+    row.VerticalAlignment(VerticalAlignment::Center);
+    for (auto w : {GridLengthHelper::Auto(), GridLengthHelper::FromValueAndType(1, GridUnitType::Star)}) {
+        Controls::ColumnDefinition cd;
+        cd.Width(w);
+        row.ColumnDefinitions().Append(cd);
+    }
+    s->entryIcon = Controls::TextBlock();
+    s->entryIcon.Text(icon);
+    s->entryIcon.FontFamily(Media::FontFamily(kIconFont));
+    s->entryIcon.FontSize(18);
+    s->entryIcon.Foreground(Brush(cTextOff));
+    s->entryIcon.VerticalAlignment(VerticalAlignment::Center);
+    s->entryText = Controls::StackPanel();
+    s->entryText.VerticalAlignment(VerticalAlignment::Center);
+    s->entryText.Margin(Thickness{0, 0, 16, 0});
+    auto t1 = MenuText(14, 600, cTextOff);
+    auto t2 = MakeLine(m.scrollers, 12, 400, cSubOff);
+    s->entryName = t1;
+    s->entryLine = t2;
+    if (title) {
+        Say(t1, title);
+        Say(t2->text, desc);
+    }
+    s->entryText.Children().Append(t1);
+    s->entryText.Children().Append(t2->box);
+    Controls::Grid::SetColumn(s->entryText, 1);
+    row.Children().Append(s->entryIcon);
+    if (!title) row.Children().Append(s->entryPic = MakePic(20));
+    row.Children().Append(s->entryText);
+    look.Child(row);
+
+    for (int i = 0; i < 2; i++) {
+        auto& sd = s->side[i];
+        sd.box = Controls::Grid();
+        sd.box.Height(h);
+        sd.xf = Media::CompositeTransform();
+        sd.box.RenderTransform(sd.xf);
+        sd.box.RenderTransformOrigin(wf::Point{0.5f, 0.5f});
+        if (i == 0) sd.box.Children().Append(live);
+        else sd.box.Children().Append(look);
+        sd.ring = Controls::Border();
+        sd.ring.CornerRadius(CornerRadius{r, r, r, r});
+        sd.ring.BorderThickness(Thickness{1.5, 1.5, 1.5, 1.5});
+        sd.cover = Controls::Border();
+        sd.cover.CornerRadius(CornerRadius{r, r, r, r});
+        sd.cover.Background(Brush(Color{0, 0, 0, 0}));
+        sd.cover.Child(sd.ring);
+        sd.cover.Visibility(Visibility::Collapsed);
+        sd.box.Children().Append(sd.cover);
+        sd.tab = SizeTab(sd.tabArc);
+        sd.tab.Visibility(Visibility::Collapsed);
+        sd.box.Children().Append(sd.tab);
+        (i == 0 ? m.cardGroup : m.padItems).Children().Append(sd.box);
+        WireSlot(s.get(), i);
+        if (title) continue;
+        sd.pencil = Controls::Border();                // to change it
+        SizeRoundButton(sd.pencil, 24);
+        sd.pencil.HorizontalAlignment(HorizontalAlignment::Right);
+        sd.pencil.VerticalAlignment(VerticalAlignment::Top);
+        sd.pencil.Margin(Thickness{0, i ? -1.0 : -6.0, -4, 0});        // in the pad there is the caption above
+        sd.pencil.Background(m.onFill);
+        Controls::TextBlock p;
+        p.Text(L"\xE70F");
+        p.FontFamily(Media::FontFamily(kIconFont));
+        p.FontSize(11);
+        p.Foreground(m.onInk);
+        p.HorizontalAlignment(HorizontalAlignment::Center);
+        p.VerticalAlignment(VerticalAlignment::Center);
+        p.IsHitTestVisible(false);
+        sd.pencil.Child(p);
+        sd.pencil.Visibility(Visibility::Collapsed);
+        sd.pencil.Tapped([key](auto&&, Input::TappedRoutedEventArgs const& e) {
+            e.Handled(true);
+            if (g_menu && g_menu->editing) AddOpen(key.substr(2));
+        });
+        sd.box.Children().Append(sd.pencil);
+    }
+    s->w.Jump(SpanW(SpanOf(m.layout, s->key)));
+    m.slots.push_back(std::move(s));
+}
 
 static void BuildStage(MenuUi& m) {
     wchar_t saved[512] = L"";
@@ -7753,6 +10087,9 @@ static void BuildStage(MenuUi& m) {
     });
     m.padGroup = Controls::Canvas();
     m.cardGroup = Controls::Canvas();
+    m.cardFit = Media::ScaleTransform();
+    m.cardGroup.RenderTransform(m.cardFit);
+    m.fit.Jump(1);
     m.padXf = Media::TranslateTransform();
     m.padGroup.RenderTransform(m.padXf);
     m.padGroup.Opacity(0);
@@ -7794,81 +10131,30 @@ static void BuildStage(MenuUi& m) {
         m.padPlus.Children().Append(r);
     }
     m.padGroup.Children().Append(m.padPlus);
+    m.padItems = Controls::Canvas();
+    m.padClip = Media::RectangleGeometry();
+    m.padItems.Clip(m.padClip);
+    m.padGroup.Children().Append(m.padItems);
+    m.padBar = Shapes::Rectangle();
+    m.padBar.Width(3);
+    m.padBar.RadiusX(1.5);
+    m.padBar.RadiusY(1.5);
+    m.padBar.Fill(Brush(Rgb(0x5a5560)));
+    m.padBar.IsHitTestVisible(false);
+    m.padGroup.Children().Append(m.padBar);
+    m.padGroup.PointerWheelChanged([](auto&&, Input::PointerRoutedEventArgs const& e) {
+        if (!g_menu || !g_menu->editing) return;
+        auto props = e.GetCurrentPoint(nullptr).Properties();
+        if (props.IsHorizontalMouseWheel()) return;
+        e.Handled(true);
+        PadWheel(props.MouseWheelDelta());
+    });
+    BuildAdd(m);
 
     BuildAction(m);
     m.cardGroup.Children().Append(m.action.root);
 
-    for (auto& info : kEntries) {
-        auto s = std::make_unique<MenuSlot>();
-        s->key = info.key;
-        double h = KeyH(s->key), r = h / 2;
-        FrameworkElement live{nullptr};
-        if (s->key == L"gpu") s->pill = &m.gpu;
-        else if (s->key == L"prof") s->pill = &m.prof;
-        else if (s->key == L"health") s->bar = &m.health;
-        else if (s->key == L"power") s->bar = &m.power;
-        else if (s->key == L"upd") s->bar = &m.upd;
-        else s->tile = s->key == L"kb" ? &m.kb : s->key == L"flash" ? &m.flash : s->key == L"opt" ? &m.opt : s->key == L"fn" ? &m.fn : &m.gh;
-        live = s->pill ? s->pill->pill : s->bar ? s->bar->pill : s->tile->tile;
-
-        // the entry: icon, name, what it does
-        Controls::Border look;
-        look.CornerRadius(CornerRadius{28, 28, 28, 28});
-        look.Background(Brush(cTileOff));
-        Controls::Grid row;
-        row.VerticalAlignment(VerticalAlignment::Center);
-        for (auto w : {GridLengthHelper::Auto(), GridLengthHelper::FromValueAndType(1, GridUnitType::Star)}) {
-            Controls::ColumnDefinition cd;
-            cd.Width(w);
-            row.ColumnDefinitions().Append(cd);
-        }
-        s->entryIcon = Controls::TextBlock();
-        s->entryIcon.Text(info.icon);
-        s->entryIcon.FontFamily(Media::FontFamily(kIconFont));
-        s->entryIcon.FontSize(18);
-        s->entryIcon.Foreground(Brush(cTextOff));
-        s->entryIcon.VerticalAlignment(VerticalAlignment::Center);
-        s->entryText = Controls::StackPanel();
-        s->entryText.VerticalAlignment(VerticalAlignment::Center);
-        s->entryText.Margin(Thickness{0, 0, 16, 0});
-        auto t1 = MenuText(14, 600, cTextOff);
-        auto t2 = MakeLine(m.scrollers, 12, 400, cSubOff);
-        Say(t1, info.title);
-        Say(t2->text, info.desc);
-        s->entryText.Children().Append(t1);
-        s->entryText.Children().Append(t2->box);
-        Controls::Grid::SetColumn(s->entryText, 1);
-        row.Children().Append(s->entryIcon);
-        row.Children().Append(s->entryText);
-        look.Child(row);
-
-        for (int i = 0; i < 2; i++) {
-            auto& sd = s->side[i];
-            sd.box = Controls::Grid();
-            sd.box.Height(h);
-            sd.xf = Media::CompositeTransform();
-            sd.box.RenderTransform(sd.xf);
-            sd.box.RenderTransformOrigin(wf::Point{0.5f, 0.5f});
-            if (i == 0) sd.box.Children().Append(live);
-            else sd.box.Children().Append(look);
-            sd.ring = Controls::Border();
-            sd.ring.CornerRadius(CornerRadius{r, r, r, r});
-            sd.ring.BorderThickness(Thickness{1.5, 1.5, 1.5, 1.5});
-            sd.cover = Controls::Border();
-            sd.cover.CornerRadius(CornerRadius{r, r, r, r});
-            sd.cover.Background(Brush(Color{0, 0, 0, 0}));
-            sd.cover.Child(sd.ring);
-            sd.cover.Visibility(Visibility::Collapsed);
-            sd.box.Children().Append(sd.cover);
-            sd.tab = SizeTab(sd.tabArc);
-            sd.tab.Visibility(Visibility::Collapsed);
-            sd.box.Children().Append(sd.tab);
-            (i == 0 ? m.cardGroup : m.padGroup).Children().Append(sd.box);
-            WireSlot(s.get(), i);
-        }
-        s->w.Jump(SpanW(SpanOf(m.layout, s->key)));
-        m.slots.push_back(std::move(s));
-    }
+    for (auto& info : kEntries) AddSlot(m, info.key, info.icon, info.title, info.desc);
 
     // the edit circle on the card's top-left corner
     m.editBtn = Controls::Border();
@@ -7897,9 +10183,9 @@ static void BuildStage(MenuUi& m) {
     for (auto& s : m.slots) ApplySlotWidth(*s);
 }
 
-// which side the pad goes, for a card whose left edge is at `left` in a window `width` wide
+// which side the pad goes, for a card whose left edge is drawn at `left` in a window `width` wide
 static void PlaceStage(MenuUi& m, double left, double width) {
-    bool onLeft = left - kPadGap - kCardW - kStageEm >= 0 || left + kCardW + kPadGap + kCardW > width;
+    bool onLeft = left - kPadGap - kCardW - kStageEm >= 0 || left + kCardW * m.fit.value + kPadGap + kCardW > width;
     if (m.edge == kLeft || m.edge == kRight) onLeft = m.edge == kRight;       // away from the taskbar
     m.padX = onLeft ? kStageEm : kStageEm + kCardW + kPadGap;
     m.cardX = onLeft ? kStageEm + kCardW + kPadGap : kStageEm;
@@ -7907,6 +10193,10 @@ static void PlaceStage(MenuUi& m, double left, double width) {
     Controls::Canvas::SetLeft(m.pad, m.padX);
     Controls::Canvas::SetLeft(m.padCaption, m.padX + 20);
     Controls::Canvas::SetLeft(m.padPlus, m.padX + kCardW / 2 - 15);
+    Controls::Canvas::SetLeft(m.add.box, m.padX + kCardPad);
+    Controls::Canvas::SetLeft(m.add.pill, m.padX + kCardPad);
+    Controls::Canvas::SetLeft(m.add.edge, m.padX + kCardPad);
+    Controls::Canvas::SetLeft(m.padBar, m.padX + kCardW - 7);
     Controls::Canvas::SetLeft(m.action.root, m.cardX + kCardPad);
     Controls::Canvas::SetLeft(m.editBtn, m.cardX - 10);
     Controls::Canvas::SetLeft(m.set.gear, m.cardX + kCardW - 16);
@@ -7966,7 +10256,10 @@ static void BuildMenu() {
 
     BuildBatteryPills(m);
     BuildUpdatesPill(m);
+    for (auto* p : {&m.gpu, &m.prof}) for (auto& s : {p->name, p->small}) m.scrollers.push_back(s);
+    for (auto* p : {&m.health, &m.power, &m.upd}) for (auto& s : p->line) m.scrollers.push_back(s);
     BuildStage(m);
+    SyncScripts();
 
     // pointer over a pill: the arrow keys drive that pill (and it becomes the keyboard pick)
     PillUi* pills[2] = {&m.gpu, &m.prof};
@@ -8014,6 +10307,9 @@ static void BuildMenu() {
         g_menu->editing = false;
         g_menu->set.on = false;
         SaveMenuLayout();
+        if (g_add.phase != L"pick" && g_add.phase != L"approve") g_add = {};       // those two come back to it
+        ArmScript(L"");
+        for (auto& s : g_scripts) if (s.phase == L"failed" || s.phase == L"gone") SendCommand("script clear " + Utf8(s.id));      // seen
     });
     // keys: Escape closes; Left/Right switch the pill under the pointer (or the picked one, showing the
     // ring); Up/Down pick a pill. Same as clicking the arrow: the button flashes; nothing happens while
@@ -8036,6 +10332,20 @@ static void BuildMenu() {
             }
             if (k == VK::Enter) { e.Handled(true); ApplyLimit(); return; }
             if (k == VK::Escape) { e.Handled(true); LeaveLimitSlider(); return; }
+        }
+        if (mm.editing && g_add.open) {                // the form: Escape goes back, Enter on; arrows turn the page unless they move in the name
+            const bool typing = e.OriginalSource().try_as<Controls::TextBox>() != nullptr;
+            if (k == VK::Escape || k == VK::Enter || (!typing && (k == VK::Left || k == VK::Right))) {
+                e.Handled(true);
+                if (e.KeyStatus().WasKeyDown || !g_add.phase.empty()) return;
+                if (k == VK::Escape && g_add.step == 0) AddClose();
+                else AddStep(k == VK::Enter || k == VK::Right ? 1 : 0);
+            }
+            return;
+        }
+        if (mm.set.picking) {                          // the colour picker: both are done with it; the other keys are the code's
+            if (k == VK::Escape || k == VK::Enter) { e.Handled(true); SetPicking(false); }
+            return;
         }
         if (k == VK::Escape && mm.set.on) { e.Handled(true); SetSettings(false); return; }
         if (k == VK::Escape && mm.editing) { e.Handled(true); SetEditing(false); return; }
@@ -8063,7 +10373,7 @@ static void BuildMenu() {
             else mm.keyNav = true;
             bool next = k == VK::Right;
             PillUi& p = mm.keyPill == 0 ? mm.gpu : mm.prof;
-            if (!(next ? p.nextCmd : p.prevCmd).empty()) FlashButton(next ? p.next : p.prev);
+            if (!(next ? p.nextKey : p.prevKey).empty()) FlashButton(next ? p.next : p.prev);
             StepPill(mm.keyPill == 0, next);
             UpdateRings();
         } else if (k == VK::Up || k == VK::Down) {
@@ -8095,30 +10405,35 @@ static void OpenMenu() {
     auto& w = *g_w;
     if (m.sb) { m.sb.Stop(); SettleRows(); }
     m.closing = false;
+    ApplyScheme();                                 // Windows' accent may be another one by now
     RefreshMenu();
 
     m.popup.XamlRoot(w.root.XamlRoot());
     m.popup.ShouldConstrainToRootBounds(false);   // a separate window, so it can sit above the taskbar
     Layout();                                      // where the taskbar is now
     m.edge = w.edge;
+    MONITORINFO mi{sizeof(mi)};
+    m.screenH = GetMonitorInfo(MonitorFromWindow(w.bar, MONITOR_DEFAULTTONEAREST), &mi) ? (mi.rcMonitor.bottom - mi.rcMonitor.top) / w.root.XamlRoot().RasterizationScale() : 0;
+    LayoutMenu(false);                             // for how large the card is drawn
+    const double cardW = kCardW * m.fit.value;
     auto at = [](FrameworkElement const& e) { return e.TransformToVisual(nullptr).TransformBounds(wf::Rect{0, 0, (float)e.ActualWidth(), (float)e.ActualHeight()}); };
     wf::Rect me = at(w.root), tray = at(w.parent);
     double winW = w.root.XamlRoot().Size().Width, winH = w.root.XamlRoot().Size().Height;
     double x, y;                                    // the card's left edge; the stage's top
     if (m.edge == kLeft || m.edge == kRight) {
         // beside the taskbar, its foot level with the widget's; the whole stage stays on the screen
-        x = m.edge == kLeft ? std::max(tray.X + tray.Width, me.X + me.Width) + 10 : std::min(tray.X, me.X) - 10 - kCardW;
+        x = m.edge == kLeft ? std::max(tray.X + tray.Width, me.X + me.Width) + 10 : std::min(tray.X, me.X) - 10 - cardW;
         double foot = std::max(8.0, winH - 8);
         y = std::clamp((double)me.Y + me.Height, std::min(kStageH, foot), foot) - kStageH;
     } else {
-        x = std::clamp(me.X + me.Width / 2 - kCardW / 2, kStageEm, std::max(kStageEm, winW - kCardW - kStageEm));
+        x = std::clamp(me.X + me.Width / 2 - cardW / 2, kStageEm, std::max(kStageEm, winW - cardW - kStageEm));
         y = m.edge == kTop ? me.Y + me.Height + 14 - kStageEm : me.Y - kStageH - 10;
     }
     PlaceStage(m, x, winW);
     // it grows out of the widget
     m.stage.RenderTransformOrigin(m.edge == kLeft || m.edge == kRight
-        ? wf::Point{(float)((m.cardX + (m.edge == kRight ? kCardW : 0)) / kStageW), (float)std::clamp((me.Y + me.Height / 2 - y) / kStageH, 0.0, 1.0)}
-        : wf::Point{(float)((m.cardX + kCardW / 2) / kStageW), m.edge == kTop ? (float)(kStageEm / kStageH) : 1.0f});
+        ? wf::Point{(float)(DrawnX(m, m.cardX + (m.edge == kRight ? kCardW : 0)) / kStageW), (float)std::clamp((me.Y + me.Height / 2 - y) / kStageH, 0.0, 1.0)}
+        : wf::Point{(float)(DrawnX(m, m.cardX + kCardW / 2) / kStageW), m.edge == kTop ? (float)(kStageEm / kStageH) : 1.0f});
     // a fresh start: not editing, the pad away, nothing asked
     ResetSettings(m);
     m.editing = m.padShown = m.sizing = m.settled = false;
@@ -8140,8 +10455,8 @@ static void OpenMenu() {
     m.lastSource.clear();
     SetTail(m.power, false, false);
     m.action.e.Jump(m.action.on ? 1 : 0);
-    LayoutMenu(false);
-    m.popup.HorizontalOffset(x - m.cardX);
+    RefreshAdd(false);                             // and everything where the layout says
+    m.popup.HorizontalOffset(x - DrawnX(m, m.cardX));
     m.popup.VerticalOffset(y);
     m.popup.IsOpen(true);
     m.open = true;
@@ -8222,6 +10537,8 @@ static void OpenMenu() {
 static void CloseMenu(bool animate) {
     if (!g_menu || !g_menu->open || g_menu->closing) return;
     auto& m = *g_menu;
+    for (bool gpu : {true, false})                 // closed right after a step: it was meant
+        if (!(gpu ? m.gpu : m.prof).sent) ApplyPick(gpu);
     if (m.sb) { m.sb.Stop(); SettleRows(); }
     if (!animate || AnimScale() == 0) {
         m.popup.IsOpen(false);
@@ -8255,8 +10572,13 @@ static void DestroyMenu() {
     if (g_menu->open) SendCommand("pad 0");
     StopMenuTick();
     try {
+        for (auto* p : {&g_menu->gpu, &g_menu->prof}) if (p->pickTimer) p->pickTimer.Stop();
         if (g_menu->tailTimer) g_menu->tailTimer.Stop();
         if (g_menu->set.copyTimer) g_menu->set.copyTimer.Stop();
+        if (g_menu->add.timer) g_menu->add.timer.Stop();
+        if (g_menu->add.pulse) g_menu->add.pulse.Stop();
+        if (g_menu->armTimer) g_menu->armTimer.Stop();
+        for (auto& [k, t] : g_menu->own) SetTilePulse(*t, false);
         if (g_menu->action.flip) g_menu->action.flip.Stop();
         if (g_menu->action.markSb) g_menu->action.markSb.Stop();
         if (g_menu->action.warnSb) g_menu->action.warnSb.Stop();
@@ -8264,8 +10586,6 @@ static void DestroyMenu() {
         if (g_menu->sb) g_menu->sb.Stop();
         HideStripes(g_menu->gpu);
         HideStripes(g_menu->prof);
-        SetTitlePulse(g_menu->gpu, false);
-        SetTitlePulse(g_menu->prof, false);
         SetTilePulse(g_menu->fn, false);
         g_menu->popup.IsOpen(false);
         g_menu->popup.Child(nullptr);
@@ -8292,9 +10612,12 @@ static void OnPipeLine(std::wstring line) {
         std::lock_guard<std::mutex> lk(g_lastStateMutex);
         g_lastStateLine = line;
     }
+    if (t == L"icons") { TakeIcons(m); return; }
+    if (t == L"scripts") { TakeScripts(m); return; }   // kept for a widget that comes later, too
     if (!g_w) return;
     if (t == L"state") { EachCopy([&] { ApplyState(m); }); RefreshSettings(); }
     else if (t == L"font") FontAnswer(m);
+    else if (t == L"script") ScriptAnswer(m);
     else if (t == L"device") ApplyDevice(m);
     else if (t == L"reply") {
         if (m[L"cmd"].str() == L"diagnostics") CopiedDiagnostics(m[L"msg"].str() == L"copied");
@@ -8309,6 +10632,7 @@ static void OnPipeLine(std::wstring line) {
         if (m[L"widgetPhase"].str() == L"approve" && g_w->updates[L"widgetPhase"].str() != L"approve") AllowSetForegroundWindow(ASFW_ANY);
         g_updatesNow = m;
         EachCopy([&] { g_w->updates = m; });
+        VerifyWait();
         RefreshUpdates();
         RefreshAction();
     }
@@ -8319,6 +10643,18 @@ static void OnPipeLine(std::wstring line) {
         RefreshSettings();
         EachCopy([] { UpdatePowerBar(); MaybeStartLimitWait(); });
     }
+}
+
+// What the helper sent before there was a widget (see PostToUi, which has nowhere to post then).
+static void TakeEarly() {
+    auto take = [](const wchar_t* t, JVal& m) {
+        std::lock_guard<std::mutex> lk(g_lastStateMutex);
+        return g_early.count(t) && ParseJson(g_early[t], m);
+    };
+    JVal u, i, s;
+    if (g_updatesNow.t != JVal::Obj && take(L"updates", u)) g_updatesNow = u;
+    if (!g_iconsKnown && take(L"icons", i)) TakeIcons(i);
+    if (!g_scriptsMost && take(L"scripts", s)) TakeScripts(s);
 }
 
 static void RunKept() {
@@ -8340,8 +10676,10 @@ static void OnConnectionChanged(bool) {
         UpdateTooltip();
         Render();
     });
+    if (!g_connected && g_add.phase != L"done") g_add.phase.clear();      // no answer will come
     RefreshMenu();
     RefreshSettings();
+    RefreshAdd(MenuSettled());
 }
 
 // ============================================================================================
@@ -9052,6 +11390,7 @@ static void WINAPI InjectProc(void* at) {
             JVal dev;
             if (!dl.empty() && ParseJson(dl, dev)) g_dev = ParseDevice(dev);
         }
+        TakeEarly();
         w.updates = g_updatesNow;
         JVal st;
         if (!last.empty() && ParseJson(last, st)) ApplyState(st);
@@ -9068,7 +11407,8 @@ static void WINAPI InjectProc(void* at) {
         // starting up here: the ring and the power bar fill from empty, like the widget is coming to life
         if (AnimScale() > 0) {
             w.lv.Jump(-1);
-            w.lv.Set(w.profile, 1600, InOutSine);
+            if (w.profId < 3) w.hue.Jump(-1);
+            FillRing(1600);
             double pf = w.pwrFrac.active ? w.pwrFrac.to : w.pwrFrac.value;
             w.pwrFrac.Jump(0);
             w.pwrFrac.Set(pf, 1600, InOutSine);

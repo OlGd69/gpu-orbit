@@ -183,35 +183,90 @@ def laptop_draw(state, now, proc_w, battery_w, dgpu, ultimate):
     return total, missing
 
 
+JUMP = 2.0          # % of design within a week: the battery's gauge has corrected itself, that isn't wear
+STEADY = 5.0        # % a year: how far one week's reading may move the pace for it to count
+_rated = {}
+
+
+def pace(pts):
+    """% of design lost a year, from [(day, %)]: the median of the slopes between readings two weeks or more apart, so one odd
+    reading doesn't count for much. None: too little."""
+    s = sorted((b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(pts) for b in pts[i + 1:] if b[0] - a[0] >= 14)
+    if not s:
+        return None
+    m = len(s) // 2
+    return max(0.0, -365 * (s[m] if len(s) % 2 else (s[m - 1] + s[m]) / 2))
+
+
+def weekly(pts):
+    weeks = {}
+    for d, v in pts:
+        weeks.setdefault((d - pts[0][0]) // 7, []).append((d, v))
+    out = []
+    for w in sorted(weeks):
+        g = weeks[w]
+        vs = sorted(v for _, v in g)
+        m = len(vs) // 2
+        out.append((sum(d for d, _ in g) / len(g), vs[m] if len(vs) % 2 else (vs[m - 1] + vs[m]) / 2))
+    return out
+
+
+def steady_pace(pts):
+    """The pace of one run of readings once it can be trusted (60 days, 6 weeks with readings, no single week decides it), else None."""
+    if not pts or pts[-1][0] - pts[0][0] < 60:
+        return None
+    w = weekly(pts)
+    if len(w) < 6:
+        return None
+    loo = [pace(w[:i] + w[i + 1:]) for i in range(len(w))]
+    if None in loo or max(loo) - min(loo) > STEADY:
+        return None
+    return pace(w)
+
+
+def word(per_year):
+    # how fast capacity goes, in % of design a year. "Poor", not "Worn": it rates the pace of wear, not the battery's condition
+    return "Excellent" if per_year <= 5 else "Good" if per_year <= 10 else "Fair" if per_year <= 15 else "Poor"
+
+
 def rate_history(hist, design_mwh):
+    """(rating, % lost, days it is about). With a charge limit the gauge seldom sees a full charge and corrects itself in jumps.
+    Each run of readings between two jumps is rated by itself, and the last rating stays until a newer run gives a steady one."""
     if design_mwh <= 0:
         return "Unknown", 0.0, 0
-    since = datetime.date.today() - datetime.timedelta(days=365)
+    key = (design_mwh, datetime.date.today(), tuple(sorted(hist.items())))
+    if _rated.get("key") == key:
+        return _rated["is"]
     pts = []
     for k, v in hist.items():
         try:
-            d = datetime.date.fromisoformat(k)
-        except ValueError:
+            pts.append((datetime.date.fromisoformat(k).toordinal(), v * 100.0 / design_mwh))
+        except (ValueError, TypeError):
             continue
-        if d >= since:
-            pts.append((d, v))
-    pts.sort()
-    if len(pts) < 3:
-        return "New", 0.0, 0
-    span = (pts[-1][0] - pts[0][0]).days
-    if span < 30:
-        return "New", 0.0, span
-    xs = [(d - pts[0][0]).days for d, _ in pts]
-    ys = [v for _, v in pts]
-    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-    sxx = sum((x - mx) ** 2 for x in xs)
-    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx if sxx else 0
-    loss = max(0.0, -slope * span / design_mwh * 100)
-    per_year = max(0.0, -slope * 365 / design_mwh * 100)
-    # how fast capacity goes, in % of design a year (the same scale as Windows: they share the history).
-    # "Poor", not "Worn": it rates the pace of wear, not the battery's condition
-    rating = "Excellent" if per_year <= 5 else "Good" if per_year <= 10 else "Fair" if per_year <= 15 else "Poor"
-    return rating, loss, span
+    since = datetime.date.today().toordinal() - 365
+    pts = sorted(p for p in pts if p[0] >= since)
+    runs = [[]]
+    for p in pts:
+        if runs[-1] and p[0] - runs[-1][-1][0] <= 7 and abs(p[1] - runs[-1][-1][1]) >= JUMP:
+            runs.append([])
+        runs[-1].append(p)
+    out = None
+    for run in reversed(runs):                       # the newest run that can be trusted, as far as it could be
+        for n in range(len(run), 0, -7):
+            y = steady_pace(run[:n])
+            if y is not None:
+                span = run[n - 1][0] - run[0][0]
+                out = (word(y), y * span / 365, span)
+                break
+        if out:
+            break
+    if not out:                                      # none yet: the plain trend of the longest run, from 30 days on
+        run = max(runs, key=lambda r: r[-1][0] - r[0][0] if r else 0)
+        span = run[-1][0] - run[0][0] if run else 0
+        y = pace(run) if len(run) >= 3 and span >= 30 else None
+        out = ("New", 0.0, span) if y is None else (word(y), y * span / 365, span)
+    _rated.update({"key": key, "is": out})
+    return out
 
 
 # ---------------------------------------------------------------- USB-C charger

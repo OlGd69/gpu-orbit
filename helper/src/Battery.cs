@@ -14,7 +14,7 @@ namespace GpuOrbit;
 ///  - design capacity + capacity history: Windows' battery report (`powercfg /batteryreport /xml`, runs as the
 ///    user), refreshed once a day, merged with our own daily samples (battery-history.json);
 ///  - charge limit: G-Helper's config "charge_limit" (read only).
-/// Rating: linear trend of full-charge capacity over the last year (or what history there is), as % of
+/// Rating: how fast full-charge capacity went over the last year (see Wear), as % of
 /// design capacity per year.
 /// </summary>
 sealed class BatteryMon
@@ -298,28 +298,18 @@ sealed class BatteryMon
         return since.ToString("dd'/'MM", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    int ratedKey;
+    (string, double, int) rated = ("New", 0, 0);
+
     /// <summary>(rating, loss over the period in % of design, period in days)</summary>
     (string, double, int) Rate()
     {
-        if (designMwh <= 0) return ("Unknown", 0, 0);
-        var since = DateTime.Today.AddDays(-365);
+        // worked out again when the history or the day changes: a year of it takes a moment, and this runs every 2 s
         List<KeyValuePair<DateTime, int>> pts;
-        lock (this) pts = history.Where(kv => kv.Key >= since).ToList();
-        if (pts.Count < 3) return ("New", 0, 0);
-        int span = (int)(pts[^1].Key - pts[0].Key).TotalDays;
-        if (span < 30) return ("New", 0, span);
-        // least-squares slope of capacity vs day (mWh/day); noisy readings (recalibration) even out
-        double x0 = pts[0].Key.ToOADate();
-        double mx = pts.Average(p => p.Key.ToOADate() - x0), my = pts.Average(p => (double)p.Value);
-        double sxy = pts.Sum(p => (p.Key.ToOADate() - x0 - mx) * (p.Value - my));
-        double sxx = pts.Sum(p => Math.Pow(p.Key.ToOADate() - x0 - mx, 2));
-        double slope = sxx > 0 ? sxy / sxx : 0;
-        double loss = Math.Max(0, -slope * span / designMwh * 100);
-        double perYear = Math.Max(0, -slope * 365 / designMwh * 100);
-        // how fast it loses capacity, not how worn it is (the percent says that). Up to 10 % a year is ordinary for a
-        // laptop battery
-        string rating = perYear <= 5 ? "Excellent" : perYear <= 10 ? "Good" : perYear <= 15 ? "Fair" : "Poor";
-        return (rating, loss, span);
+        lock (this) pts = history.ToList();
+        var key = HashCode.Combine(designMwh, DateTime.Today, pts.Aggregate(0, (h, kv) => HashCode.Combine(h, kv.Key, kv.Value)));
+        if (key != ratedKey) (rated, ratedKey) = (Wear.Rate(pts, designMwh, DateTime.Today), key);
+        return rated;
     }
 
     void RefreshReport()

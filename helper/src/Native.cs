@@ -35,7 +35,7 @@ static class Acpi
         return true;
     }
 
-    static int? Call(uint method, uint device, uint value)
+    static int? Call(uint method, uint device, uint value, bool quiet = false)
     {
         lock (gate)
         {
@@ -49,6 +49,7 @@ static class Acpi
             if (!DeviceIoControl(handle, ControlCode, inBuf, (uint)inBuf.Length, outBuf, (uint)outBuf.Length, out _, IntPtr.Zero))
             {
                 int err = Marshal.GetLastWin32Error();
+                if (quiet && err == 1) return null;              // it has no such reading; the device itself is fine
                 Log.Warn($"ATKACPI call 0x{method:X} dev 0x{device:X} failed: {err}");
                 CloseHandle(handle); handle = new(-1);           // reopen next time
                 return null;
@@ -57,8 +58,8 @@ static class Acpi
         }
     }
 
-    /// <summary>G-Helper's DeviceGet: raw - 65536; negative = unsupported; null = call failed.</summary>
-    public static int? Get(uint device) => Sim.On ? Sim.Acpi(device) : Call(DSTS, device, 0) is int v ? v - 65536 : null;
+    /// <summary>G-Helper's DeviceGet: raw - 65536; negative = unsupported; null = call failed. quiet: asked every 2 s, may well be missing.</summary>
+    public static int? Get(uint device, bool quiet = false) => Sim.On ? Sim.Acpi(device) : Call(DSTS, device, 0, quiet) is int v ? v - 65536 : null;
 
     /// <summary>Writes the GPU MUX (0 = Ultimate at next boot, 1 = Hybrid). Returns the raw result (1 = OK).</summary>
     public static int? SetMux(int value)

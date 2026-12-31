@@ -29,11 +29,14 @@ def running(mux, dgpu_disable, nvidia_there):
 
 def to_save(mine, theirs, gh, auto, live):
     """Before G-Helper starts (ghpick.py): what its saved mode should say instead, "eco" or "standard", or "" to leave it. Only what
-    is running already, and only when that is Windows' newer pick and nothing was picked here since."""
-    if auto or live not in ("eco", "hybrid") or gh not in ("eco", "hybrid") or gh == live or not theirs:
+    is running already, and only when that is Windows' newer pick and nothing was picked here since. A saved Ultimate that isn't
+    running (nor queued: ghpick.py) is always from before this start, whatever was noted here about it."""
+    if auto or live not in ("eco", "hybrid") or gh not in ("eco", "hybrid", "ultimate") or gh == live or not theirs:
         return ""
     r = mine.get("gpuRev", 0)
-    if theirs[0] != live or theirs[1] <= (r if isinstance(r, int) and not isinstance(r, bool) else 0) or mine.get("gpuGh") not in (None, "", gh):
+    if theirs[0] != live or theirs[1] <= (r if isinstance(r, int) and not isinstance(r, bool) else 0):
+        return ""
+    if gh != "ultimate" and mine.get("gpuGh") not in (None, "", gh):
         return ""
     return "eco" if live == "eco" else "standard"
 

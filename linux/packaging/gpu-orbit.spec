@@ -14,6 +14,11 @@ BuildArch:      noarch
 BuildRequires:  systemd-rpm-macros
 Requires:       python3
 Requires:       python3-pyside6
+Requires:       python3dist(pygobject)
+# pictures as icons of one's own buttons (Fedora; openSUSE)
+Recommends:     gdk-pixbuf2
+Recommends:     librsvg2
+Recommends:     typelib(GdkPixbuf)
 Requires:       glib2
 Requires:       systemd
 Requires:       /usr/bin/pkexec
@@ -88,6 +93,8 @@ if [ $1 -eq 0 ]; then
 fi
 
 %postun
+# the scripts approved for buttons of the menu ("Run as admin"): made at run time (scripts_root.py), so not the package's own files
+if [ $1 -eq 0 ]; then rm -rf /usr/local/lib/gpu-orbit/scripts /usr/local/lib/gpu-orbit/run-script /etc/systemd/system/gpu-orbit-script@.service /etc/systemd/system/gpu-orbit-script-drop@.service /etc/polkit-1/rules.d/50-gpu-orbit-scripts.rules || :; fi
 systemctl daemon-reload >/dev/null 2>&1 || :
 
 %files

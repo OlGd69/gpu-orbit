@@ -44,8 +44,12 @@ static class PackagePower
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr i, int il, byte[] o, int ol, out int r, IntPtr ov);
 
+    /// <summary>What Read last gave: it measures since its previous call, so only the battery part may call it.</summary>
+    public static double? Last { get; private set; }
+
     /// <summary>Draw in watts (smoothed), or null if there is no meter.</summary>
-    public static double? Read()
+    public static double? Read() => Last = Measure();
+    static double? Measure()
     {
         if (Sim.On) { Source = Sim.It.Meter ? "package" : ""; return Sim.Meter(); }
         try

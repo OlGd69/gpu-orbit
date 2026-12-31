@@ -1,7 +1,7 @@
 // The settings card (port of the Windows mod's "Settings window"): the edit pad's twin, beside the card, opened by the
-// gear on the card's top-right corner. Rows that drop down one at a time (Font, Position, Services, Features), the
+// gear on the card's top-right corner. Rows that drop down one at a time (Appearance, Position, Services, Features), the
 // language chip across from the caption, build info and "Copy diagnostics" at the bottom. 260 ms, InOutCubic.
-// What is chosen here: the font in the widget's own config; the language and the switches by the helper (laptop.py),
+// What is chosen here: the colours and the font in the widget's own config; the language and the switches by the helper (laptop.py),
 // which the setup reads and writes too. Everything is said through the menu's tr() (Lang.js).
 
 import QtQuick
@@ -12,7 +12,7 @@ Item {
     property var menu                   // OrbitMenu: palette, fonts, ds, tr
     property var orbit                  // main.qml: device, font choices, hubSet
     property bool on: false
-    property int openIdx: -1            // 0 Font, 1 Position, 2 Services, 3 Features, 4 Language; -1 none
+    property int openIdx: -1            // 0 Appearance, 1 Position, 2 Services, 3 Features, 4 Language; -1 none
     property string note: ""            // a font that couldn't be used: said in red in Font's line
     property string copyText: "Copy diagnostics"
 
@@ -26,8 +26,8 @@ Item {
     function c(name, fallback) { return menu ? menu[name] : fallback }
 
     // as tall as it gets with the tallest section open, so the window never changes size
-    readonly property real fullH: 12 + 30 + langBody.implicitHeight + 8 + headN * (headH + 8)
-                                  + Math.max(fontBody.implicitHeight, placeBody.implicitHeight, servBody.implicitHeight, featBody.implicitHeight) + 8
+    readonly property real fullH: 12 + 30 + headN * (headH + 8)
+                                  + Math.max(langBody.implicitHeight, fontBody.implicitHeight, placeBody.implicitHeight, servBody.implicitHeight, featBody.implicitHeight) + 16
                                   + 4 + infoH + 20
     readonly property real plateH: 12 + 30 + langWrap.height + headN * (headH + 8) + wrap0.height + wrap1.height + wrap2.height + wrap3.height
                                    + 4 + infoH + 20
@@ -80,14 +80,20 @@ Item {
     onOnChanged: if (on && orbit) orbit.readPanels()
     property bool fromTop: menu ? menu.fromTop : false
 
-    function toggle(i) { note = ""; openIdx = openIdx === i ? -1 : i }
-    function reset() { openIdx = -1; note = ""; copyText = "Copy diagnostics" }
+    // the user's own colour: picked where the font is, seen everywhere at once, kept as the pointer lets go
+    property bool picking: false
+    property real pickE: picking ? 1 : 0
+    Behavior on pickE { NumberAnimation { duration: 260 * (set.menu ? set.menu.ds : 1); easing.type: Easing.InOutCubic } }
+    readonly property bool ownColor: !!orbit && orbit.schemePick !== "" && orbit.schemes.indexOf(orbit.schemePick) < 0
+    function pick(on) { if (on) picker.from(orbit.scheme.on); picking = on }
+    function toggle(i) { picking = false; note = ""; openIdx = openIdx === i ? -1 : i }
+    function reset() { openIdx = -1; picking = false; note = ""; copyText = "Copy diagnostics" }
 
     // ---------------------------------------------------------------- the plate
     Rectangle {
         id: plate
         width: parent.width
-        height: Math.max(set.plateH, menu ? menu.cardH : 0)
+        height: Math.max(set.plateH, menu ? menu.cardShownH : 0)
         y: set.fromTop ? 0 : set.height - height
         radius: 28
         color: set.c("cCard", "#1c1b1f")
@@ -134,7 +140,7 @@ Item {
             x: 12; y: 12 + 30
             width: set.innerW
             DropDown { id: langWrap; idx: 4; body: langBody }
-            Head { idx: 0; icon: "text_fields"; title: "Font"; sub: set.note !== "" ? set.note : set.fontLine(); bad: set.note !== "" }
+            Head { idx: 0; icon: "palette"; title: "Appearance"; sub: set.note !== "" ? set.note : set.fontLine(); bad: set.note !== "" }
             DropDown { id: wrap0; idx: 0; body: fontBody }
             Head { idx: 1; icon: "dock_to_bottom"; title: "Position"; visible: set.canPlace
                    sub: set.desk === "gnome" ? (set.spots.find(s => s[0] === set.orbit.topBarPlace) || set.spots[2])[1] : set.panelsLine() }
@@ -182,8 +188,7 @@ Item {
                     width: (set.innerW - 8) / 2; height: 34; radius: 17
                     color: copyM.containsMouse ? "#35323b" : set.c("cTileOff", "#2b2930")
                     opacity: set.connected ? 1 : 0.38
-                    Text { anchors.centerIn: parent; width: parent.width - 20; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
-                           text: set.tr(set.copyText); font.family: set.c("textFont", ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5") }
+                    Swap { anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; want: set.copyText }
                     MouseArea { id: copyM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: set.copyDiagnostics() }
                 }
                 // Orbit is removed here, not from the app menu: Setup's Remove page asks, then takes it out with its package
@@ -224,14 +229,67 @@ Item {
         id: fontBody
         parent: wrap0.inner
         width: set.innerW - 8
-        Repeater {
-            model: set.fontChoices()
-            Option {
-                required property string modelData
-                width: parent.width; height: 32
-                key: modelData; label: modelData; family: modelData
-                chosen: set.orbit && set.orbit.uiFont === modelData
-                onPicked: set.orbit.setFont(modelData, -1)
+        Label { text: set.tr("Color scheme") }
+        Option {
+            width: parent.width; height: 32
+            key: ""; label: set.tr("Same as the system")
+            chosen: !!set.orbit && set.orbit.schemePick === "" && !set.picking
+            onPicked: { set.picking = false; set.orbit.setScheme("") }
+        }
+        // eight, and the user's own
+        Row {
+            topPadding: 4
+            Repeater {
+                model: set.orbit ? set.orbit.schemes.concat(["own"]) : []
+                Item {
+                    id: dot
+                    required property string modelData
+                    readonly property bool own: modelData === "own"
+                    readonly property bool chosen: own ? set.picking || set.ownColor : !set.picking && set.orbit.schemePick === modelData
+                    width: (set.innerW - 8) / 9; height: 32
+                    Rectangle { anchors.centerIn: parent; width: 30; height: 30; radius: 15; color: "transparent"; border.width: 2; border.color: dot.chosen ? set.c("cTextOff", "#e6e1e5") : "transparent" }
+                    Item {
+                        anchors.centerIn: parent; width: 20; height: 20
+                        scale: dotM.containsMouse && !dot.chosen ? 1.12 : 1
+                        Behavior on scale { NumberAnimation { duration: 140 * (set.menu ? set.menu.ds : 1); easing.type: Easing.InOutCubic } }
+                        Rectangle { visible: !dot.own; anchors.fill: parent; radius: 10; color: dot.own ? "transparent" : dot.modelData }
+                        Canvas {
+                            visible: dot.own; anchors.fill: parent; renderStrategy: Canvas.Immediate
+                            onPaint: {
+                                const g = getContext("2d"), w = g.createConicalGradient(width / 2, height / 2, 0)
+                                g.reset()
+                                for (let i = 0; i <= 12; i++) w.addColorStop(i / 12, Qt.hsva((i % 12) / 12, 0.62, 1, 1).toString())
+                                g.fillStyle = w; g.beginPath(); g.arc(width / 2, height / 2, width / 2, 0, 2 * Math.PI); g.fill()
+                            }
+                            Component.onCompleted: requestPaint()
+                        }
+                        Rectangle { visible: dot.own && set.ownColor; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: set.ownColor ? set.orbit.schemePick : "transparent"; border.width: 1.5; border.color: "#2b2930" }
+                    }
+                    MouseArea { id: dotM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: { if (dot.own) set.pick(!set.picking); else { set.picking = false; set.orbit.setScheme(dot.modelData) } } }
+                }
+            }
+        }
+        // under them the font, or in its place the picker: the pane stays as tall as it is
+        Item {
+        width: parent.width; height: fontPart.height
+        Picker { id: picker; width: parent.width; height: parent.height; opacity: set.pickE; visible: opacity > 0.01; enabled: set.picking }
+        Column {
+        id: fontPart
+        width: parent.width
+        opacity: 1 - set.pickE; visible: opacity > 0.01 || !set.picking; enabled: !set.picking
+        Label { text: set.tr("Font") }
+        Grid {
+            columns: 2
+            Repeater {
+                model: set.fontChoices()
+                Option {
+                    required property string modelData
+                    width: (set.innerW - 8) / 2; height: 32
+                    key: modelData; label: modelData; family: modelData
+                    chosen: set.orbit && set.orbit.uiFont === modelData
+                    onPicked: set.orbit.setFont(modelData, -1)
+                }
             }
         }
         Row {
@@ -251,6 +309,8 @@ Item {
             topPadding: 6; spacing: 6
             Action { width: (set.innerW - 14) / 2; text: "Choose installed"; onClicked: fontDialog.open() }
             Action { width: (set.innerW - 14) / 2; text: "Import a file"; enabled: set.connected && !set.dev.sim; onClicked: fileDialog.open() }
+        }
+        }
         }
     }
     // Position: Plasma's own panel edit mode moves it; in GNOME's top bar it goes where it is told
@@ -345,7 +405,7 @@ Item {
             visible: dualRow.both
             key: "dual"
             title: "Dual boot"
-            desc: dualRow.d.wants ? "Connected to Windows" : "Sharing with Windows is off"
+            desc: !dualRow.d.wants ? "Sharing with Windows is off" : dualRow.d.windowsOff ? "Sharing was switched off on Windows" : "Connected to Windows"
             on: !!dualRow.d.wants
             onFlipped: v => set.orbit.setDual(v)
         }
@@ -469,6 +529,41 @@ Item {
     Timer { id: copyBack; interval: 2200; onTriggered: set.copyText = "Copy diagnostics" }
 
     // ---------------------------------------------------------------- parts
+    // a text that changes as the others do: the old one out upwards, the new one in from below
+    component Swap: Item {
+        id: sw
+        property string want: ""
+        property string cur: ""
+        readonly property real ds: set.menu ? set.menu.ds : 1
+        clip: true
+        Component.onCompleted: cur = want
+        onWantChanged: go()
+        function go() {
+            if (swapA.running || cur === want) return
+            if (ds === 0 || !set.on) cur = want; else swapA.start()
+        }
+        Text {
+            id: swT
+            property real off: 0
+            y: off; width: parent.width; height: parent.height
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
+            text: set.tr(sw.cur); font.family: set.c("textFont", ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: set.c("cTextOff", "#e6e1e5")
+        }
+        SequentialAnimation {
+            id: swapA
+            onFinished: sw.go()
+            ParallelAnimation {
+                NumberAnimation { target: swT; property: "off"; to: -8; duration: 220 * sw.ds; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: swT; property: "opacity"; to: 0; duration: 220 * sw.ds; easing.type: Easing.InOutCubic }
+            }
+            ScriptAction { script: { sw.cur = sw.want; swT.off = 8 } }
+            ParallelAnimation {
+                NumberAnimation { target: swT; property: "off"; to: 0; duration: 240 * sw.ds; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: swT; property: "opacity"; to: 1; duration: 240 * sw.ds; easing.type: Easing.InOutCubic }
+            }
+        }
+    }
     component Head: Rectangle {
         id: hd
         property int idx: 0
@@ -515,6 +610,93 @@ Item {
             color: set.c("cTileOff", "#2b2930")
             Item { id: innerItem; x: 4; y: 4; width: parent.width - 8; height: parent.height - 8 }
         }
+    }
+    component Picker: Item {
+        id: pk
+        property real hue: 0
+        property real sat: 0.5
+        property real val: 1
+        readonly property real low: 0.4       // the darkest: darker ones would only be made lighter again
+        readonly property string now: Qt.hsva(hue, sat, val, 1).toString()
+        function from(c) {
+            c = Qt.color(c)
+            if (c.hsvHue >= 0) hue = Math.min(0.9999, c.hsvHue)
+            sat = c.hsvSaturation; val = Math.max(low, c.hsvValue)
+            hex.text = c.toString().toUpperCase()
+        }
+        function show() { hex.text = now.toUpperCase(); set.orbit.schemeTry = now }
+        function keep() { if (set.orbit.schemeTry === "") return; set.orbit.setScheme(set.orbit.schemeTry); set.orbit.schemeTry = "" }
+        onEnabledChanged: if (!enabled && set.orbit) keep()
+        Rectangle {
+            id: field
+            x: 6; y: 12; width: parent.width - 12; height: parent.height - 12 - 12 - 22 - 12 - 32
+            radius: 14; color: Qt.hsva(pk.hue, 1, 1, 1)
+            Rectangle { anchors.fill: parent; radius: 14; gradient: Gradient { orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "#ffffffff" } GradientStop { position: 1; color: "#00ffffff" } } }
+            Rectangle { anchors.fill: parent; radius: 14; gradient: Gradient {
+                GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 1 - pk.low) } } }
+            Rectangle {
+                x: 2 + pk.sat * (field.width - 24); y: 2 + (1 - pk.val) / (1 - pk.low) * (field.height - 24)
+                width: 20; height: 20; radius: 10; color: pk.now; border.width: 2.5; border.color: "#1b1b1f"
+            }
+            MouseArea {
+                anchors.fill: parent; preventStealing: true; cursorShape: Qt.PointingHandCursor
+                function at(m) {
+                    pk.sat = Math.max(0, Math.min(1, (m.x - 12) / (field.width - 24)))
+                    pk.val = 1 - (1 - pk.low) * Math.max(0, Math.min(1, (m.y - 12) / (field.height - 24)))
+                    pk.show()
+                }
+                onPressed: m => at(m)
+                onPositionChanged: m => at(m)
+                onReleased: pk.keep()
+                onCanceled: pk.keep()
+            }
+        }
+        Rectangle {
+            id: strip
+            x: 6; anchors.top: field.bottom; anchors.topMargin: 12; width: field.width; height: 22; radius: 11
+            gradient: Gradient { orientation: Gradient.Horizontal
+                GradientStop { position: 0 / 6; color: "#ff0000" } GradientStop { position: 1 / 6; color: "#ffff00" } GradientStop { position: 2 / 6; color: "#00ff00" }
+                GradientStop { position: 3 / 6; color: "#00ffff" } GradientStop { position: 4 / 6; color: "#0000ff" } GradientStop { position: 5 / 6; color: "#ff00ff" }
+                GradientStop { position: 1; color: "#ff0000" } }
+            Rectangle { x: 1 + pk.hue * (strip.width - 22); y: 1; width: 20; height: 20; radius: 10; color: Qt.hsva(pk.hue, 1, 1, 1); border.width: 2.5; border.color: "#1b1b1f" }
+            MouseArea {
+                anchors.fill: parent; preventStealing: true; cursorShape: Qt.PointingHandCursor
+                function at(m) { pk.hue = Math.max(0, Math.min(0.9999, (m.x - 11) / (strip.width - 22))); if (pk.sat < 0.02) pk.sat = 0.6; pk.show() }
+                onPressed: m => at(m)
+                onPositionChanged: m => at(m)
+                onReleased: pk.keep()
+                onCanceled: pk.keep()
+            }
+        }
+        Row {
+            anchors.bottom: parent.bottom; spacing: 6
+            Rectangle {
+                width: (set.innerW - 14) / 2; height: 32; radius: 16; color: "#1c1b1f"
+                TextInput {
+                    id: hex
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                    verticalAlignment: TextInput.AlignVCenter; clip: true; maximumLength: 7; selectByMouse: true
+                    validator: RegularExpressionValidator { regularExpression: /#?[0-9A-Fa-f]{0,6}/ }
+                    font.family: set.c("textFont", ""); font.pixelSize: 13; font.weight: Font.Medium
+                    color: set.c("cTextOff", "#e6e1e5"); selectionColor: "#6f5aa8"
+                    onTextEdited: {
+                        const t = text.replace("#", "")
+                        if (t.length !== 6) return
+                        const c = Qt.color("#" + t)
+                        if (c.hsvHue >= 0) pk.hue = Math.min(0.9999, c.hsvHue)
+                        pk.sat = c.hsvSaturation; pk.val = Math.max(pk.low, c.hsvValue)
+                        set.orbit.setScheme(("#" + t).toLowerCase())
+                    }
+                    onAccepted: set.picking = false
+                }
+            }
+            Action { width: (set.innerW - 14) / 2; text: "Done"; onClicked: set.picking = false }
+        }
+    }
+    component Label: Text {
+        leftPadding: 14; topPadding: 8; bottomPadding: 6
+        font.family: set.c("textFont", ""); font.pixelSize: 12; color: set.c("cSubOff", "#cac4d0")
     }
     component Option: Rectangle {
         id: op

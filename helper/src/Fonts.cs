@@ -96,21 +96,25 @@ static unsafe class Fonts
 
     // ---------------- a file ----------------
 
-    static JsonObject? Import()
+    static JsonObject? Import() => PickFile("Import a font for GPU Orbit", "Fonts (*.ttf, *.otf, *.ttc)\0*.ttf;*.otf;*.ttc\0\0") is string f ? Add(f) : null;
+
+    /// <summary>Windows' file window. A shortcut is given as itself, not as what it leads to. Null: cancelled.</summary>
+    public static string? PickFile(string heading, string kinds)
     {
+        SetThreadDpiAwarenessContext(-4);
         var path = new char[1024];
         IntPtr owner = Owner();
         try
         {
-            fixed (char* p = path, filter = "Fonts (*.ttf, *.otf, *.ttc)\0*.ttf;*.otf;*.ttc\0\0", title = "Import a font for GPU Orbit")
+            fixed (char* p = path, filter = kinds, title = heading)
             {
                 // explorer's look; the file has to exist; leave the current folder alone
-                var o = new OPENFILENAMEW { Size = sizeof(OPENFILENAMEW), Owner = owner, Filter = filter, File = p, MaxFile = path.Length, Title = title, Flags = 0x80000 | 0x1000 | 0x800 | 0x8 | 0x4 };
+                var o = new OPENFILENAMEW { Size = sizeof(OPENFILENAMEW), Owner = owner, Filter = filter, File = p, MaxFile = path.Length, Title = title, Flags = 0x100000 | 0x80000 | 0x1000 | 0x800 | 0x8 | 0x4 };
                 if (!GetOpenFileNameW(&o)) return null;
             }
         }
         finally { DestroyWindow(owner); }
-        return Add(new string(path, 0, Array.IndexOf(path, '\0')));
+        return new string(path, 0, Array.IndexOf(path, '\0'));
     }
 
     /// <summary>Copy it in, if it is a font.</summary>

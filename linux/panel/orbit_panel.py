@@ -355,7 +355,7 @@ def orbit_icon(mode, profile, awake, pending, size=64):
     c = QColor(MODE_C.get(mode, "#f5d361"))
     p.setPen(QPen(c, 1.6))
     fill = QColor(c)
-    if mode == "hybrid" and not awake:
+    if mode == "eco" or mode == "hybrid" and not awake:          # no dGPU running
         fill.setAlphaF(0.15)
     p.setBrush(QBrush(fill))
     p.drawEllipse(QPointF(19, 19), r, r)

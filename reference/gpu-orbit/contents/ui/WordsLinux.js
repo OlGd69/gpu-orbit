@@ -2,6 +2,7 @@
 // Machine translated, to be checked by speakers (as the Windows table). Mode and profile names come from Words.js.
 .pragma library
 var words = {
+"Profile": ["Profil", "Profil", "Perfil", "Perfil", "性能模式", "效能模式", "プロファイル", "Profil"],
 "Full speed": ["Volle Leistung", "Pleine vitesse", "Máxima velocidad", "Velocidade máxima", "全速", "全速", "フルスピード", "Tam hız"],
 "Fn Lk": ["Fn-Sp", "Verr Fn", "Bloq Fn", "Bloq Fn", "Fn 锁", "Fn 鎖", "Fn ロック", "Fn Kil"],
 "Eco logout": ["Eco-Abmeldung", "Déconnexion Éco", "Cierre de sesión Eco", "Saída Eco", "注销切换集显", "登出切換節能", "ログアウトでエコ", "Eko oturum kapatma"],
@@ -45,6 +46,10 @@ var words = {
 "Touch the fingerprint reader, or type your password": ["Fingerabdrucksensor berühren oder Passwort eingeben", "Touchez le lecteur d’empreintes ou tapez votre mot de passe", "Toca el lector de huellas o escribe tu contraseña", "Toque no leitor de digitais ou digite sua senha", "触摸指纹传感器，或输入密码", "觸碰指紋感應器，或輸入密碼", "指紋センサーに触れるか、パスワードを入力", "Parmak izi okuyucuya dokunun veya parolanızı yazın"],
 "Security key or password": ["Sicherheitsschlüssel oder Passwort", "Clé de sécurité ou mot de passe", "Llave de seguridad o contraseña", "Chave de segurança ou senha", "安全密钥或密码", "安全金鑰或密碼", "セキュリティキーかパスワード", "Güvenlik anahtarı veya parola"],
 "Touch your security key, or type your password": ["Sicherheitsschlüssel berühren oder Passwort eingeben", "Touchez votre clé de sécurité ou tapez votre mot de passe", "Toca tu llave de seguridad o escribe tu contraseña", "Toque na sua chave de segurança ou digite sua senha", "触摸安全密钥，或输入密码", "觸碰安全金鑰，或輸入密碼", "セキュリティキーに触れるか、パスワードを入力", "Güvenlik anahtarınıza dokunun veya parolanızı yazın"],
+"Authentication failed": ["Anmeldung fehlgeschlagen", "Échec de l’authentification", "Error de autenticación", "Falha na autenticação", "身份验证失败", "驗證失敗", "認証に失敗しました", "Kimlik doğrulama başarısız"],
+"Try again": ["Nochmal versuchen", "Réessayer", "Reintentar", "Tentar de novo", "重试", "重試", "もう一度試す", "Tekrar dene"],
+"Appearance": ["Aussehen", "Apparence", "Apariencia", "Aparência", "外观", "外觀", "外観", "Görünüm"],
+"Color scheme": ["Farbschema", "Palette de couleurs", "Combinación de colores", "Esquema de cores", "配色方案", "配色", "配色", "Renk düzeni"],
 "Password": ["Passwort", "Mot de passe", "Contraseña", "Senha", "密码", "密碼", "パスワード", "Parola"],
 "Type your password": ["Passwort eingeben", "Tapez votre mot de passe", "Escribe tu contraseña", "Digite sua senha", "输入密码", "輸入密碼", "パスワードを入力", "Parolanızı yazın"],
 "Face or password": ["Gesicht oder Passwort", "Visage ou mot de passe", "Cara o contraseña", "Rosto ou senha", "人脸或密码", "臉部或密碼", "顔かパスワード", "Yüz veya parola"],
@@ -114,5 +119,6 @@ var words = {
 "At the bottom": ["Ganz unten", "En bas", "Abajo", "Embaixo", "最下方", "最下方", "下端", "En altta"],
 "Checks {0} every hour": ["Prüft stündlich {0}", "Vérifie {0} toutes les heures", "Comprueba {0} cada hora", "Verifica {0} a cada hora", "每小时检查 {0}", "每小時檢查 {0}", "{0} を 1 時間ごとに確認", "{0} her saat denetlenir"],
 "No updates yet": ["Noch keine Updates", "Pas encore de mises à jour", "Aún no hay actualizaciones", "Ainda sem atualizações", "暂无更新", "尚無更新", "更新はまだありません", "Henüz güncelleme yok"],
+"Sharing was switched off on Windows": ["Teilen wurde unter Windows ausgeschaltet", "Le partage a été désactivé sous Windows", "Se desactivó el uso compartido en Windows", "O compartilhamento foi desligado no Windows", "已在 Windows 上关闭共享", "已在 Windows 上關閉共享", "共有は Windows 側でオフにされました", "Paylaşım Windows tarafında kapatıldı"],
 "Linux": ["Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux", "Linux"]
 };

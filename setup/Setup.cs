@@ -442,7 +442,7 @@ partial class Setup : Window
     void Idle(int n = 1)
     {
         int[] profile = { 1, 2, 1, 0 }, mode = { 1, 2, 1, 0 };
-        orbit.Profile(profile[n % 4]); orbit.Mode(mode[n % 4], C.Mode[mode[n % 4]], 0);
+        orbit.Profile(profile[n % 4]); orbit.Mode(mode[n % 4], C.Mode[mode[n % 4]], mode[n % 4] == 0 ? 1 : 0);
         A.After("idle", 2600, () => Idle(n + 1));
     }
 

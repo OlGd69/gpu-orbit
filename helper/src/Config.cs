@@ -28,6 +28,31 @@ sealed class GhConfig
         }
     }
 
+    /// <summary>Ring index, or a custom mode's own number (3 and up).</summary>
+    public int ProfileId => PerformanceMode >= 3 ? PerformanceMode : Profile;
+
+    /// <summary>G-Helper's custom modes: 3..19, there if they have a base. Base is a ring index. Direct: G-Helper has a hotkey for
+    /// it, which only its first two do; the others can only be stepped to.</summary>
+    public record CustomMode(int Id, int Base, string Name, bool Direct);
+    public List<CustomMode> Customs()
+    {
+        var all = new List<CustomMode>();
+        for (int i = 3; i < 20; i++)
+            if (Int("mode_base_" + i, -1) is >= 0 and int b)
+                all.Add(new(i, b switch { 1 => 2, 2 => 0, _ => 1 }, Text("mode_name_" + i) is { Length: > 0 } n ? n : $"Custom {i - 2}", ProfileKey(i) != 0));
+        return all;
+    }
+
+    /// <summary>The key G-Helper listens to for a profile, with ProfileModifiers. 0: none.</summary>
+    public byte ProfileKey(int id)
+    {
+        var (mode, usual) = id switch { 0 => (2, 0x7F), 1 => (0, 0x80), 2 => (1, 0x81), 3 => (3, 0x82), 4 => (4, 0x83), _ => (-1, 0) };     // F16..F20
+        return mode < 0 ? (byte)0 : Int("keybind_profile_" + mode, usual) is > 0 and < 255 and int k ? (byte)k : (byte)0;
+    }
+    public string[] ProfileModifiers => Text("modifier_keybind_alt") is { Length: > 0 } s && !string.IsNullOrWhiteSpace(s) ? s.ToLowerInvariant().Split('-') : new[] { "control", "shift", "alt" };
+
+    string Text(string key) => Json?[key] is JsonValue v && v.TryGetValue(out string? s) ? s : "";
+
     public string AuraColor
     {
         get

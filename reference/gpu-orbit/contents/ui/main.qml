@@ -48,21 +48,21 @@ PlasmoidItem {
     readonly property string lookNow: {
         const c = Plasmoid.configuration
         return lookText({ menuLayout: c.menuLayout, font: c.font, fontWeight: c.fontWeight, addedFonts: c.addedFonts,
-                          keyboardSync: kbSync, dgpuKeyboard: c.dgpuKeyboard })
+                          keyboardSync: kbSync, dgpuKeyboard: c.dgpuKeyboard, scheme: c.scheme })
     }
     property string lookSent: ""         // what the helper knows of this one ("" until its first record)
     property double lookAt: 0
     onLookNowChanged: lookT.restart()
     Timer { id: lookT; interval: 400; onTriggered: if (root.lookSent !== "" && root.lookSent !== root.lookNow) root.lookOut() }
     function lookText(v) {
-        return JSON.stringify([v.menuLayout || "", v.font, v.fontWeight, Array.from(v.addedFonts || []), !!v.keyboardSync, !!v.dgpuKeyboard])
+        return JSON.stringify([v.menuLayout || "", v.font, v.fontWeight, Array.from(v.addedFonts || []), !!v.keyboardSync, !!v.dgpuKeyboard, v.scheme || ""])
     }
     function lookOut() {
         const t = lookNow, v = JSON.parse(t), x = new XMLHttpRequest()
         lookAt = Date.now()
         x.onreadystatechange = () => { if (x.readyState === XMLHttpRequest.DONE && x.status === 200 && root) root.lookSent = t }
         x.open("GET", hubUrl + "/look?v=" + encodeURIComponent(JSON.stringify(
-            { menuLayout: v[0], font: v[1], fontWeight: v[2], addedFonts: v[3], keyboardSync: v[4], dgpuKeyboard: v[5] })))
+            { menuLayout: v[0], font: v[1], fontWeight: v[2], addedFonts: v[3], keyboardSync: v[4], dgpuKeyboard: v[5], scheme: v[6] })))
         x.send()
     }
     function lookIn(theirs) {
@@ -76,6 +76,7 @@ PlasmoidItem {
             c.addedFonts = theirs.addedFonts
             c.font = theirs.font; c.fontWeight = theirs.fontWeight
             c.dgpuKeyboard = theirs.dgpuKeyboard
+            c.scheme = theirs.scheme || ""
             if (kbSync !== theirs.keyboardSync) setKeyboardSync(theirs.keyboardSync)
             c.menuLayout = theirs.menuLayout
         }
@@ -91,6 +92,34 @@ PlasmoidItem {
     function setFont(family, weight) {
         if (family) Plasmoid.configuration.font = family
         if (weight >= 100) Plasmoid.configuration.fontWeight = weight
+    }
+    // The colour scheme: what is on, chosen or the user's own without a colour takes one colour, with dark text in the same hue.
+    // It is used as it is; one too dark for that text is made lighter, just enough. "" the system's accent colour.
+    // The modes, profiles, bars and warnings keep their own colours.
+    property string schemeTry: ""         // while one is being picked
+    readonly property string schemePick: schemeTry || Plasmoid.configuration.scheme || ""
+    readonly property var scheme: tonal(schemePick || (device && device.accent) || "")
+    readonly property var schemes: ["#d0bcff", "#8ab4ff", "#5fdcec", "#7ee08c", "#c6ee3a", "#ffcf4d", "#ff9a5c", "#ff8fc4"]
+    function setScheme(v) { Plasmoid.configuration.scheme = v }
+    function tonal(seed) {
+        if (!seed || seed === "#d0bcff") return { on: "#d0bcff", ink: "#381e72" }
+        const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+        const enc = v => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055
+        const q = Qt.color(seed), r = lin(q.r), g = lin(q.g), b = lin(q.b)
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+              s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        const a2 = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, b2 = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        const strength = Math.hypot(a2, b2), hue = Math.atan2(b2, a2)
+        const tone = (L, most) => {
+            for (let c = Math.min(most, strength); ; c -= 0.004) {        // as strong as the screen can show it
+                const k = Math.max(0, c), x = k * Math.cos(hue), y = k * Math.sin(hue)
+                const p = Math.pow(L + 0.3963377774 * x + 0.2158037573 * y, 3), t = Math.pow(L - 0.1055613458 * x - 0.0638541728 * y, 3), u = Math.pow(L - 0.0894841775 * x - 1.2914855480 * y, 3)
+                const v = [4.0767416621 * p - 3.3077115913 * t + 0.2309699292 * u, -1.2684380046 * p + 2.6097574011 * t - 0.3413193965 * u, -0.0041960863 * p - 0.7034186147 * t + 1.7076147010 * u]
+                if (k === 0 || v.every(n => n >= -0.0005 && n <= 1.0005)) { const w = v.map(n => enc(Math.max(0, Math.min(1, n)))); return Qt.rgba(w[0], w[1], w[2], 1).toString() }
+            }
+        }
+        const light = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        return { on: light >= 0.7 ? q.toString() : tone(0.7, strength), ink: tone(0.26, 0.1) }
     }
     // a font file picked in the settings card: the helper checks it and puts it in ~/.local/share/fonts
     function importFont(url, done) {
@@ -148,6 +177,10 @@ PlasmoidItem {
             console.warn("GPU Orbit: MUX fix -> " + (data["stdout"] || "").trim())
         }
     }
+    // G-Helper writes the MUX about 2 s before its config says so: a disagreement counts only once it has lasted, or a
+    // fresh Ultimate would be taken straight back
+    property string muxSeen: ""
+    property real muxSeenAt: 0
     Timer { id: muxWaitT; interval: 3000; onTriggered: root.muxFixing = false }
     property bool ecoBlocked: false     // G-Helper's pick conflicts with the MUX the firmware will boot
 
@@ -191,6 +224,7 @@ PlasmoidItem {
     property bool ecoFixRunning: false
     property bool ecoFixTried: false
     property bool ecoFixFailed: false
+    property bool muxLatch: false                // Ultimate was picked in this boot (G-Helper's own note of it)
     property string ecoLogoutWhy: "unit"         // "ok", or why a logout can't apply Eco (state.sh)
     readonly property bool ecoLogoutReady: ecoLogoutWhy === "ok"
     readonly property string ecoLogoutWhyText: ({ unit: "not installed", script: "script missing",
@@ -225,7 +259,10 @@ PlasmoidItem {
             let j = null
             try { j = JSON.parse(data["stdout"]) } catch (e) { j = { ok: false, why: "no answer" } }
             console.warn("GPU Orbit: eco " + (source.indexOf(" logout") >= 0 ? "logout" : "unlatch") + " -> " + JSON.stringify(j))
-            if (source.indexOf(" unlatch") >= 0) {
+            if (source.indexOf("' eco ") >= 0) {
+                root.ecoFixRunning = false
+                if (!j.ok && root.reqGpu === "eco") root.reqGpuAt = 0            // "Eco failed", now
+            } else if (source.indexOf(" unlatch") >= 0) {
                 root.ecoFixRunning = false
                 root.ecoFixFailed = !j.ok
             } else if (!j.ok) root.play({ kind: "failed", text: "Eco logout failed", kbd: "once ff1a1a" })
@@ -264,6 +301,8 @@ PlasmoidItem {
     property bool updReboot: false                // the last update wants a reboot
     property string updLastPhase: "idle"
     readonly property bool updAuth: (updStarting || updRunning) && updProg.phase === "auth"
+    property bool adminAuth: false                // the same for one of the user's own buttons (AddButton)
+    function askingAdmin() { adminAuth = true; play({ kind: "authwait" }) }
     readonly property int updTotal: updates.system + updates.flatpak
     P5Support.DataSource {
         id: updExec
@@ -557,7 +596,7 @@ PlasmoidItem {
     property var failing: ({})            // key -> {since, type, text, ask, run}
     property var problems: []
     property string warnProblem: ""
-    readonly property var problemOrder: ({ ghelper: 0, gpumode: 1, update: 2, settings: 3, stat: 4, shared: 5 })
+    readonly property var problemOrder: ({ cooling: -1, ghelper: 0, gpumode: 1, update: 2, settings: 3, stat: 4, shared: 5 })
     function flag(key, on, info) {
         const f = failing
         if (on && !f[key]) { const z = Object.assign({}, f); z[key] = Object.assign({ since: Date.now() }, info); failing = z }
@@ -880,11 +919,25 @@ PlasmoidItem {
     property var dual: ({})
     readonly property bool dualReboot: !!dual.wants && dual.state === "installed" && dual.windows !== null
                                        && dual.windows !== undefined && dual.windows !== "installed"
-    function restName() { return noDgpu ? profileName(profile) : modeName(mode) }
-    function restColor() { return noDgpu ? profileColor(profile) : modeColor(mode) }
+    // a fan or temperature reading lost (cooling.py): cpufan | gpufan | fans | cputemp | all. The label says so instead of the mode
+    property string cooling: ""
+    readonly property string coolingWhat: cooling === "" ? "" : ({ cpufan: "CPU fan", gpufan: "GPU fan", fans: "Fan", cputemp: "CPU temperature" })[cooling] || "Fan and temperature"
+    function coolingSeen(what) {
+        if (what === cooling) return
+        cooling = what
+        flag("cooling", false)
+        if (what !== "")       // it has lasted already when the helper says it
+            flag("cooling", true, { since: Date.now() - 15000, type: "cooling", text: coolingWhat + " fault: perform EC reset immediately", ask: "Show how?",
+                                    run: () => Qt.openUrlExternally("https://www.asus.com/support/faq/1050239/") })
+        if (!ready) return
+        if (what !== "") play({ kind: "cooling", kbd: "once ff1a1a" })
+        else anim({ kind: "rest" })
+    }
+    function restName() { return cooling !== "" ? (cooling === "cputemp" ? "Temp fault" : "Fan fault") : noDgpu ? profileName(profile) : modeName(mode) }
+    function restColor() { return cooling !== "" ? cRed : noDgpu ? profileColor(profile) : modeColor(mode) }
     // for a bar that draws its own label: the profile and its colour where there is no graphics card, else ""
-    readonly property string barRest: noDgpu ? tr(profileName(profile)) : ""
-    readonly property string barRestColor: noDgpu ? String(profileColor(profile)) : ""
+    readonly property string barRest: noDgpu || cooling !== "" ? tr(restName()) : ""
+    readonly property string barRestColor: noDgpu || cooling !== "" ? String(restColor()) : ""
     onNoDgpuChanged: { snapLabel(); if (noDgpu && lastRaw) handle(lastRaw) }
 
     // ---- changes requested from the pop-up menu ----
@@ -896,8 +949,7 @@ PlasmoidItem {
     property int reqProfile: -1           // target profile, -1 when none
     property int reqProfileFrom: 1
     property real reqProfileAt: 0
-    signal profileLanded()                // menu: stripes widen into the new colour
-    signal profileFailed()                // menu: stripes fade out
+    property real reqProfileHold: 0
     function requestGpu(target, entry) {
         if (!entry) return
         reqGpu = target
@@ -906,18 +958,25 @@ PlasmoidItem {
         // else just has to show up in G-Helper's config as queued/cancelled
         const live = mode === "eco" && target === "hybrid"
         reqGpuTimeout = live ? 45000 : 15000
-        ghClick(entry.id, entry.label)
+        // Ultimate was picked earlier in this boot: G-Helper would refuse Eco with an error. eco.py clears that first, then asks once
+        if (target === "eco" && mode === "hybrid" && muxLatch && !(device && device.sim)) {
+            reqGpuTimeout = 60000
+            ecoFixRunning = true
+            ecoExec.connectSource("python3 '" + codePath("eco.py") + "' eco # " + Date.now())
+        } else ghClick(entry.id, entry.label)
         if (live) play({ kind: "switchwait" })
     }
     function requestProfile(target, entry) {
         if (!entry) return
+        // back to the one that still runs, with another already asked for: that one may show first, so it isn't there yet
+        reqProfileHold = reqProfile >= 0 && target === profile ? Date.now() + 2000 : 0
         reqProfileFrom = profile
         reqProfile = target
         reqProfileAt = Date.now()
         ghClick(entry.id, entry.label)
     }
     function checkRequests() {
-        if (reqProfile >= 0 && profile === reqProfile) { reqProfile = -1; profileLanded() }
+        if (reqProfile >= 0 && profile === reqProfile && Date.now() >= reqProfileHold) reqProfile = -1
         if (reqGpu && ((mode === reqGpu && !pending) || pending === reqGpu)) reqGpu = ""
     }
     Timer {
@@ -928,7 +987,6 @@ PlasmoidItem {
             if (root.reqProfile >= 0 && now - root.reqProfileAt > 12000) {
                 const t = root.reqProfile
                 root.reqProfile = -1
-                root.profileFailed()
                 root.play({ kind: "failed", text: root.profileName(t) + " failed", kbd: "cancel ff1a1a" })
             }
             if (root.reqGpu && now - root.reqGpuAt > root.reqGpuTimeout) {
@@ -1006,12 +1064,13 @@ PlasmoidItem {
         const sched = (p.length > 12 ? p[12] : "").trim().toLowerCase()      // G-Helper's next-boot trigger
         const schedEco = sched === "eco" || sched === "1"
         const latch = p[10].trim() === "1"                                    // MUX=0 written this boot
+        muxLatch = latch
         const muxNext = (p.length > 13 ? p[13] : "").trim()                  // MUX the firmware will boot with
         const nvGone = p.length > 14 && p[14].trim() === "0"                  // NVIDIA dGPU not on the PCI bus
         const canRescan = p.length > 15 && p[15].trim() === "1"               // gpu-orbit-pci-rescan.service installed
         if (p.length > 16) fnLockSeen(p[16].trim())
         if (p.length > 18) {
-            flag("ghelper", p[17].trim() === "0", { type: "ghelper", text: "G-Helper isn't running", ask: "Start it?",
+            flag("ghelper", p[17].trim() === "0" && !ecoFixRunning, { type: "ghelper", text: "G-Helper isn't running", ask: "Start it?",
                                                     run: () => root.openHelper() })
             flag("settings", p[17].trim() === "1" && p[18].trim() === "0",
                  { type: "settings", text: "Can't read G-Helper's settings", ask: "Open G-Helper?", run: () => root.openHelper() })
@@ -1021,6 +1080,7 @@ PlasmoidItem {
         statFlag("dgpu", p[1].trim() === "" && !noDgpu)
         ecoLogoutWhy = p.length > 19 ? p[19].trim() : "unit"
         if (p.length > 20) ecoResultSeen(p[20].trim())
+        coolingSeen(p.length > 22 ? p[22].trim() : "")
         const haveFw = muxCur === "0" || muxCur === "1"
 
         const kb = parseInt(p[11]) || 0
@@ -1120,10 +1180,13 @@ PlasmoidItem {
         }
 
         // G-Helper skipped a MUX write it meant to make: make it ourselves (guarded in
-        // muxfix.sh), once per disagreement. Success: the next poll sees the MUX G-Helper wanted, and the
+        // muxfix.sh), once each time they come to disagree, and only after 5 s of it. Success: the next poll sees the MUX G-Helper wanted, and the
         // usual flow plays ("Cancelled", or the queued mode). Failure: "Reboot; <mode> queued" as before.
+        if (!blocked) { muxFixTried = ""; muxSeen = "" }
         if (blocked && gh) {
             const key = gh + "|" + muxNext + "|" + muxCur
+            if (muxSeen !== key) { muxSeen = key; muxSeenAt = now }
+            if (muxFixTried !== key && now - muxSeenAt < 5000) return
             if (muxFixTried !== key) {
                 muxFixTried = key
                 muxFixing = true
@@ -1226,6 +1289,7 @@ PlasmoidItem {
             root.updCheckProg = d.check || null
             if (d.widget) root.widgetIn(d.widget)
             if (d.device) root.deviceIn(d.device)
+            if (JSON.stringify(d.scripts || null) !== JSON.stringify(root.scripts)) root.scripts = d.scripts || null
             if (d.copies && JSON.stringify(d.copies) !== JSON.stringify(root.copies)) root.copies = d.copies
             // the helper's /test: open or close the menu, on the dev channel only (where it opens is tested without a click)
             // (never allowed to stop the readings: an error here would end this loop)
@@ -1252,6 +1316,21 @@ PlasmoidItem {
         }
         x.open("GET", hubUrl + "/poll?since=" + hubSeq + "&id=" + copyId + "&screen=" + myScreen + "&edge=" + edge + "&on=" + encodeURIComponent(screenName))
         x.send()
+    }
+    // the user's own buttons (scripts.py): what there is, and what the menu asks of the helper
+    property var scripts: null
+    function scriptAsk(q, done) {
+        const x = new XMLHttpRequest()
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE || !root) return
+            let a = null
+            try { a = JSON.parse(x.responseText) } catch (e) { a = { error: "Couldn\u2019t add it" } }
+            if (done) done(a)
+        }
+        x.open("POST", hubUrl + "/script")
+        x.setRequestHeader("X-GPU-Orbit", "widget")
+        x.setRequestHeader("Content-Type", "application/json")
+        x.send(JSON.stringify(q))
     }
     function hubRefresh(what) {
         const x = new XMLHttpRequest()
@@ -1300,7 +1379,7 @@ PlasmoidItem {
         readonly property real ds: Kirigami.Units.longDuration > 0 ? 1 : 0   // honours Plasma's animation-speed setting
 
         // on show or not (copies on other screens): the width grows into the panel / shrinks out of it
-        property real appear: root.shown ? 1 : 0
+        property real appear: 1               // (not bound to shown: that put it at the end at once, with nothing left to animate)
         readonly property real appearE: c.smooth(appear)
         function smooth(u) { return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u) }
         property real appearSign: -1          // arriving drops into place from above; leaving moves down
@@ -1412,7 +1491,7 @@ PlasmoidItem {
         readonly property color coreColor: gi <= 1 ? root.mix(root.cEco, root.cHybrid, Math.max(0, gi))
                                                    : root.mix(root.cHybrid, root.cUltimate, Math.min(1, gi - 1))
 
-        property real hollow: (root.mode === "hybrid" && !root.dgpuAwake) ? 1 : 0
+        property real hollow: root.noDgpu || root.mode === "eco" || (root.mode === "hybrid" && !root.dgpuAwake) ? 1 : 0     // no dGPU running
         Behavior on hollow { NumberAnimation { duration: 600 * c.ds; easing.type: Easing.InOutQuad } }
 
         // the reboot glyph, and the red warning glyph that takes its place while a serious problem lasts
@@ -1597,7 +1676,7 @@ PlasmoidItem {
             if (job.kbd) root.kbd(job.kbd)
             if (job.kind === "authwait") {
                 // polkit asking (face, fingerprint or key, then the password): "Verifying" pulses until it lets dnf in
-                if (!root.updAuth) { busy = false; pump(); return }
+                if (!root.updAuth && !root.adminAuth) { busy = false; pump(); return }
                 switchWaiting = true
                 waitKind = 2
                 burntBusy = true
@@ -1666,6 +1745,13 @@ PlasmoidItem {
             } else if (job.kind === "failed") {             // too long for the label at full size: marquee
                 switchWaiting = false
                 marquee(mqSpan(job.text, root.cRed), job.fin, job.finColor, () => c.startMark(0, 0, 200, 350, 550))
+            } else if (job.kind === "cooling") {            // scrolls past once; "Fan fault" and the triangle stay
+                switchWaiting = false
+                marquee(mqSpan(root.coolingWhat + " fault, reset EC", root.cRed), job.fin, job.finColor)
+            } else if (job.kind === "rest") {
+                finText = root.restName(); finColor = root.restColor()
+                label.opacity = 0
+                seqApply.start()
             } else if (job.kind === "profname") {         // no dGPU: the label is the profile's
                 finText = root.profileName(job.to); finColor = root.profileColor(job.to)
                 label.opacity = 0
@@ -1678,13 +1764,19 @@ PlasmoidItem {
                 busy = false; pump()
             }
         }
+        // the closing text; a fault that began or ended since the job was made goes by what is true now
+        function land() {
+            const now = root.cooling !== "" || finText === "Fan fault" || finText === "Temp fault"
+            label.en = now ? root.restName() : finText
+            label.color = now ? root.restColor() : finColor
+        }
         function done() { busy = false; root.saySoon("", ""); pump() }
         // "Switching" is up: finish when the change's own job is next, pulse while it's still on its way,
         // or go back to the running mode if the request was dropped
         function continueWait() {
             const next = jobs.length ? jobs[0].kind : ""
             if (next === "live" || next === "failed" || next === "limit" || (waitKind === 2 && (next === "updating" || next === "cancel"))) { busy = false; pump(); return }
-            const still = waitKind === 2 ? root.updAuth : waitKind === 1 ? root.limitApplying : root.reqGpu !== ""
+            const still = waitKind === 2 ? root.updAuth || root.adminAuth : waitKind === 1 ? root.limitApplying : root.reqGpu !== ""
             if (still && c.ds > 0) { seqWaitPulse.start(); return }
             switchWaiting = false
             finText = root.restName(); finColor = root.restColor()
@@ -1775,7 +1867,7 @@ PlasmoidItem {
                 NumberAnimation { target: label; property: "opacity"; to: 0; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: -8; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
             }
-            ScriptAction { script: { label.en = c.finText; label.color = c.finColor; c.yOff = 8; c.burntBusy = false } }
+            ScriptAction { script: { c.land(); c.yOff = 8; c.burntBusy = false } }
             ParallelAnimation {
                 NumberAnimation { target: label; property: "opacity"; to: 1; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: 0; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
@@ -1790,7 +1882,7 @@ PlasmoidItem {
                 NumberAnimation { target: label; property: "opacity"; to: 0; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: -8; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
             }
-            ScriptAction { script: { label.en = c.finText; label.color = c.finColor; c.yOff = 8; c.burntBusy = false } }
+            ScriptAction { script: { c.land(); c.yOff = 8; c.burntBusy = false } }
             ParallelAnimation {
                 NumberAnimation { target: label; property: "opacity"; to: 1; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: 0; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
@@ -1812,7 +1904,7 @@ PlasmoidItem {
             ScriptAction { script: { c.mqX = mq.width; c.marqueeOn = true } }
             NumberAnimation { target: c; property: "mqX"; from: mq.width; to: -mqText.implicitWidth
                               duration: c.mqDur * c.ds; loops: c.mqLoops; easing.type: Easing.Linear }
-            ScriptAction { script: { c.marqueeOn = false; label.en = c.finText; label.color = c.finColor; c.yOff = 8
+            ScriptAction { script: { c.marqueeOn = false; c.land(); c.yOff = 8
                                      if (c.mqAfter) { const f = c.mqAfter; c.mqAfter = null; f() }
                                      c.mqHold = false } }
             ParallelAnimation {
@@ -1842,7 +1934,7 @@ PlasmoidItem {
                 NumberAnimation { target: label; property: "opacity"; to: 0; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: -8; duration: 220 * c.ds; easing.type: Easing.InOutCubic }
             }
-            ScriptAction { script: { label.en = c.finText; label.color = c.finColor; c.yOff = 8; c.burntBusy = false } }
+            ScriptAction { script: { c.land(); c.yOff = 8; c.burntBusy = false } }
             ParallelAnimation {
                 NumberAnimation { target: label; property: "opacity"; to: 1; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: 0; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
@@ -1852,7 +1944,7 @@ PlasmoidItem {
         SequentialAnimation {
             id: seqApply
             onFinished: c.done()
-            ScriptAction { script: { label.en = c.finText; label.color = c.finColor; c.yOff = 8 } }
+            ScriptAction { script: { c.land(); c.yOff = 8 } }
             ParallelAnimation {
                 NumberAnimation { target: label; property: "opacity"; to: 1; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
                 NumberAnimation { target: c; property: "yOff"; to: 0; duration: 260 * c.ds; easing.type: Easing.InOutCubic }
@@ -1946,8 +2038,9 @@ PlasmoidItem {
                 Text {
                     id: label
                     anchors.centerIn: parent
-                    width: parent.width - 6
+                    width: parent.width - 6; height: parent.height
                     horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter        // a long word is drawn smaller: in the middle, not at the top of its line
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: 12
                     anchors.horizontalCenterOffset: 0

@@ -117,6 +117,8 @@ static class Services
         Line("Keyboard", Laptop.Keyboard + (AuraHid.Found == "" ? "" : ", " + AuraHid.Found) + (Laptop.LampKeyboard ? ", lamp array: " + (Lamps.Found == "" ? "not asked yet" : Lamps.Found) : ""));
         Line("Charge limits", ChargeLimit.Refused ? "refused by the firmware" : string.Join(" ", Laptop.Limits()));
         Line("Power meter", PackagePower.Source == "" ? "none" : PackagePower.Source);
+        Line("Cooling", Cooling.LastRead + (Cooling.Fault == "" ? "" : ", fault: " + Cooling.Fault));
+        Line("Own buttons", Scripts.Summary);
         Line("Has worked", string.Join(" ", e.Store.Seen));
         Line("Services", $"keyboard {Yes(e.Store.Lights)}, Orbit updates {Yes(e.Store.OrbitUpdates == true)}, app updates {Yes(e.Store.AppUpdates == true)}, Linux {Yes(DualBoot.Sharing(e.Store))}, queue Ultimate {Yes(e.CanQueue)}");
         t.Append("\r\n");
